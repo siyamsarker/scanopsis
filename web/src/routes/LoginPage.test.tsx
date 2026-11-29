@@ -274,6 +274,10 @@ describe('login page error codes', () => {
       'Sign-in with GitLab failed. Try again, and contact an administrator if it keeps failing.',
     ],
     ['not_enabled', 'GitLab sign-in is turned off. Use a local account instead.'],
+    [
+      'not_added',
+      'Your GitLab account has not been added to Scanopsis. Ask an administrator to add you.',
+    ],
   ])('shows the message for %s', async (code, message) => {
     mockFetch(anonymous());
     renderApp(`/login?error=${code}`);

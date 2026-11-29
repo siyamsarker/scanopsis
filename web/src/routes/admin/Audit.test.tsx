@@ -5,6 +5,7 @@ import { configure, fireEvent, render, screen, waitFor, within } from '@testing-
 import { chooseOption, json, makeUser, mockFetch, renderApp, type Handler } from '../../test-utils';
 import { actorLabel, describeActor } from './actors';
 import { AuditDetails, ChangeList, describeEvent } from './AuditDetails';
+import { auditActions } from './labels';
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -392,6 +393,55 @@ describe('audit wording', () => {
       'deleted old data: 1 scan, 2 raw reports, 2 analyses, 1 SonarQube delivery, 3 audit events',
     );
     expect(sentence('user.deleted', { username: 'eve' })).toBe('deleted eve');
+  });
+
+  it('describes the management of people', () => {
+    expect(
+      sentence('user.created', { username: 'alice', source: 'local', role: 'viewer', user_id: 4 }),
+    ).toBe('added the local account alice as Viewer');
+    expect(
+      sentence('user.created', { username: 'bob', source: 'gitlab', role: 'admin', user_id: 5 }),
+    ).toBe('added the GitLab user bob as Admin');
+    expect(describeEvent('user.created', {}).used).toEqual(
+      expect.arrayContaining(['username', 'source', 'role', 'user_id']),
+    );
+    // Reset on the Users page or from the command line: the actor says which.
+    expect(sentence('user.password_reset', { username: 'alice', user_id: 4 })).toBe(
+      'reset the password of alice',
+    );
+    const updated = describeEvent('user.updated', {
+      username: 'alice',
+      source: 'local',
+      user_id: 4,
+      changes: [
+        { field: 'name', from: 'Alice', to: 'Alice Example' },
+        { field: 'email', from: '', to: 'alice@example.com' },
+      ],
+    });
+    expect(sentence('user.updated', { username: 'alice' })).toBe(
+      'changed the name or e-mail address of alice',
+    );
+    expect(updated.changes).toEqual([
+      { label: 'Name', from: 'Alice', to: 'Alice Example' },
+      { label: 'E-mail address', from: '', to: 'alice@example.com' },
+    ]);
+    expect(updated.used).toEqual(
+      expect.arrayContaining(['username', 'source', 'user_id', 'changes']),
+    );
+    // The first sign-in of a GitLab user an administrator added.
+    expect(sentence('login.succeeded', { method: 'gitlab', bound: true })).toBe(
+      'signed in with GitLab for the first time, and was tied to the account an administrator added',
+    );
+    expect(describeEvent('login.succeeded', { bound: true }).used).toContain('bound');
+    // A waiting GitLab user removed by the server, with the reason.
+    expect(
+      sentence('user.deleted', {
+        username: 'erin',
+        reason: 'the GitLab user with this username already has an account',
+      }),
+    ).toBe('deleted erin, the GitLab user with this username already has an account');
+    expect(describeEvent('user.deleted', {}).used).toContain('reason');
+    expect(auditActions['user.updated']).toBe('User updated');
   });
 
   it('marks failures and destructive actions by tone', () => {

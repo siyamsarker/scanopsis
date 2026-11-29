@@ -88,6 +88,45 @@ export function useDeleteUser() {
   });
 }
 
+export type UserCreate = components['schemas']['UserCreate'];
+export type UserWithPassword = components['schemas']['UserWithPassword'];
+
+/** Adds a local account (with a temporary password) or a GitLab user. */
+export function useCreateUser() {
+  const queryClient = useQueryClient();
+  return useMutation<UserWithPassword, ApiError, UserCreate>({
+    mutationFn: async (body) => unwrap(await api.POST('/api/v1/users', { body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: usersKey }),
+  });
+}
+
+/** Gives a local account a new temporary password and signs it out everywhere. */
+export function useResetUserPassword() {
+  const queryClient = useQueryClient();
+  return useMutation<UserWithPassword, ApiError, number>({
+    mutationFn: async (id) =>
+      unwrap(await api.POST('/api/v1/users/{id}/password', { params: { path: { id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: usersKey }),
+  });
+}
+
+/** Changes the name and e-mail address of a local account. */
+export function useUpdateUserProfile() {
+  const queryClient = useQueryClient();
+  return useMutation<User, ApiError, { id: number; name: string; email: string }>({
+    mutationFn: async ({ id, name, email }) =>
+      unwrap(
+        await api.PATCH('/api/v1/users/{id}', { params: { path: { id } }, body: { name, email } }),
+      ),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: usersKey }),
+        queryClient.invalidateQueries({ queryKey: meKey }),
+      ]);
+    },
+  });
+}
+
 export function useResetUserMfa() {
   return useMutation<void, ApiError, number>({
     mutationFn: async (id) => {

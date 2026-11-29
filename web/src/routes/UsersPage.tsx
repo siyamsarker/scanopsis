@@ -4,7 +4,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
   KeyRound,
+  KeySquare,
   MoreHorizontal,
+  Pencil,
+  Plus,
   ShieldCheck,
   ShieldMinus,
   Trash2,
@@ -19,6 +22,7 @@ import {
   useDeleteUser,
   useMe,
   useResetUserMfa,
+  useResetUserPassword,
   useSetUserDisabled,
   useUpdateUserRole,
   useUsers,
@@ -40,9 +44,11 @@ import { PageHeader } from '../components/layout';
 import { EmptyState, ErrorState, ForbiddenState, SkeletonTable } from '../components/states';
 import { toast } from '../components/Toast';
 import { countOf } from '../format';
-import { iconButtonClass } from '../ui';
+import { buttonClass, iconButtonClass } from '../ui';
 import { FlatTable, InitialsAvatar, When, td, th } from './admin/kit';
 import { forgetSession } from '../auth/forgetSession';
+import type { UserWithPassword } from '../api/hooks';
+import { AddPersonDialog, EditProfileDialog, TemporaryPasswordDialog } from './admin/UserDialogs';
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 365 * 24 * 3600],
@@ -69,7 +75,7 @@ const roleOptions = [
 
 const nameOf = (user: User) => user.name || user.username;
 
-type Confirm = 'disable' | 'delete' | 'mfa' | null;
+type Confirm = 'disable' | 'delete' | 'mfa' | 'password' | 'edit' | null;
 
 const iconProps = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
@@ -80,9 +86,12 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
   const setDisabled = useSetUserDisabled();
   const remove = useDeleteUser();
   const resetMfa = useResetUserMfa();
+  const resetPassword = useResetUserPassword();
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const [issued, setIssued] = useState<UserWithPassword | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const disabled = user.disabled_at !== null;
+  const local = user.source === 'local';
   const name = nameOf(user);
   // While a change is in flight, show the requested role; on failure the
   // server data is unchanged, so the control falls back to the saved role.
@@ -168,6 +177,19 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
     });
   }
 
+  function newPassword() {
+    resetPassword.mutate(user.id, {
+      onSuccess: (result) => {
+        setConfirm(null);
+        setIssued(result);
+      },
+      onError: (error) => {
+        setConfirm(null);
+        toast.error('The password could not be reset', { description: describeError(error) });
+      },
+    });
+  }
+
   return (
     <tr
       className={`hover-tint ${disabled ? '[&>td]:bg-[color-mix(in_srgb,var(--sunken)_55%,transparent)]' : ''}`}
@@ -186,6 +208,15 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
               <span className="shrink-0 text-caption text-text-muted sm:hidden">
                 {user.role === 'admin' ? 'Admin' : 'Viewer'}
               </span>
+              {user.pending ? (
+                <StatusPill
+                  status="none"
+                  className="shrink-0"
+                  title="Tied to the GitLab user who first signs in with this username"
+                >
+                  Waiting for first sign-in
+                </StatusPill>
+              ) : null}
               {disabled ? (
                 <StatusPill
                   status="fail"
@@ -222,7 +253,14 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
         />
       </td>
       <td className={`${td} hidden whitespace-nowrap md:table-cell`}>
-        {user.mfa_enrolled ? (
+        {user.pending ? (
+          <>
+            <span aria-hidden="true" className="text-text-faint">
+              —
+            </span>
+            <span className="sr-only">Set up at the first sign-in</span>
+          </>
+        ) : user.mfa_enrolled ? (
           <StatusPill status="ok">On</StatusPill>
         ) : (
           <StatusPill status="warn" title="Set up at the next sign-in">
@@ -231,7 +269,13 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
         )}
       </td>
       <td className={`${td} hidden whitespace-nowrap text-text-muted lg:table-cell`}>
-        {user.last_login_at ? <When at={user.last_login_at} /> : 'Never'}
+        {user.last_login_at ? (
+          <When at={user.last_login_at} />
+        ) : user.pending ? (
+          'Not signed in yet'
+        ) : (
+          'Never'
+        )}
       </td>
       <td className={`${td} w-12 pr-2 text-right`}>
         <Menu>
@@ -252,9 +296,21 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
                 Make admin
               </MenuItem>
             )}
-            <MenuItem icon={<KeyRound {...iconProps} />} onSelect={() => setConfirm('mfa')}>
-              Reset two-factor
-            </MenuItem>
+            {local ? (
+              <MenuItem icon={<Pencil {...iconProps} />} onSelect={() => setConfirm('edit')}>
+                Edit name and e-mail
+              </MenuItem>
+            ) : null}
+            {local && !isSelf ? (
+              <MenuItem icon={<KeySquare {...iconProps} />} onSelect={() => setConfirm('password')}>
+                Reset password
+              </MenuItem>
+            ) : null}
+            {user.pending ? null : (
+              <MenuItem icon={<KeyRound {...iconProps} />} onSelect={() => setConfirm('mfa')}>
+                Reset two-factor
+              </MenuItem>
+            )}
             <MenuSeparator />
             {isSelf ? <MenuLabel>You cannot disable or delete your own account.</MenuLabel> : null}
             {disabled ? (
@@ -299,6 +355,33 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
             {isSelf ? <p>This is your own account, so you will be signed out now.</p> : null}
           </ConfirmDialog>
         ) : null}
+        {confirm === 'password' ? (
+          <ConfirmDialog
+            title={`Reset the password of ${name}?`}
+            confirmLabel="Reset password"
+            tone="danger"
+            pending={resetPassword.isPending}
+            onConfirm={newPassword}
+            onCancel={() => setConfirm(null)}
+            returnFocusTo={trigger}
+          >
+            <p>
+              {name} gets a temporary password, which you see once, and is signed out everywhere.
+              They must change it at the next sign-in. Their two-factor setup stays.
+            </p>
+          </ConfirmDialog>
+        ) : null}
+        {issued ? (
+          <TemporaryPasswordDialog
+            username={issued.user.username}
+            password={issued.temporary_password ?? ''}
+            reset
+            onDone={() => setIssued(null)}
+          />
+        ) : null}
+        {confirm === 'edit' ? (
+          <EditProfileDialog user={user} onClose={() => setConfirm(null)} />
+        ) : null}
         {confirm === 'disable' ? (
           <ConfirmDialog
             title={`Disable ${name}?`}
@@ -331,8 +414,8 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
             </p>
             {user.source === 'gitlab' ? (
               <p>
-                A GitLab user who signs in again comes back as a new viewer. Disable the account
-                instead to keep them out.
+                A GitLab user who signs in again comes back as a new viewer while GitLab sign-up is
+                on. Disable the account instead to keep them out.
               </p>
             ) : null}
           </ConfirmDialog>
@@ -460,17 +543,47 @@ function UsersTable() {
 
 export function UsersPage() {
   const me = useMe();
+  const isAdmin = me.data?.role === 'admin';
+  const [adding, setAdding] = useState(false);
+  const [created, setCreated] = useState<UserWithPassword | null>(null);
   return (
     <>
       <PageHeader
         title="Users"
-        subtitle="Everyone who has signed in, the role they hold, and whether they may sign in."
+        subtitle="Everyone who may sign in, the role they hold, and whether they may sign in now."
+        actions={
+          isAdmin ? (
+            <button
+              type="button"
+              className={buttonClass('primary')}
+              onClick={() => setAdding(true)}
+            >
+              <Plus size={16} strokeWidth={2} aria-hidden="true" />
+              Add person
+            </button>
+          ) : null
+        }
       />
-      {me.data?.role === 'admin' ? (
+      {isAdmin ? (
         <UsersTable />
       ) : (
         <ForbiddenState title="You need the admin role to see this page." />
       )}
+      {isAdmin ? (
+        <AddPersonDialog open={adding} onOpenChange={setAdding} onCreated={setCreated} />
+      ) : null}
+      {created ? (
+        <TemporaryPasswordDialog
+          username={created.user.username}
+          password={created.temporary_password ?? ''}
+          onDone={() => {
+            setCreated(null);
+            toast.success('Person added', {
+              description: `${created.user.username} can sign in with the temporary password.`,
+            });
+          }}
+        />
+      ) : null}
     </>
   );
 }

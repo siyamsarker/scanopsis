@@ -97,13 +97,24 @@ export function describeEvent(action: string, d: Detail): Described {
   const path = str(d.gitlab_project_path);
   const method = str(d.method);
   const how = method ? methodWords[method] : undefined;
+  // The first GitLab sign-in of a person an administrator added.
+  const bound =
+    d.bound === true ? (
+      <> for the first time, and was tied to the account an administrator added</>
+    ) : null;
+  const reason = str(d.reason) ? <span className="text-text-muted">, {str(d.reason)}</span> : null;
   switch (action) {
     case 'login.succeeded':
       return {
         icon: LogIn,
         tone: 'neutral',
-        sentence: <>signed in {how}</>,
-        used: ['method', 'username'],
+        sentence: (
+          <>
+            signed in {how}
+            {bound}
+          </>
+        ),
+        used: ['method', 'username', 'bound'],
       };
     case 'login.failed':
       return {
@@ -112,6 +123,7 @@ export function describeEvent(action: string, d: Detail): Described {
         sentence: (
           <>
             could not sign in {how}
+            {bound}
             {str(d.reason) ? (
               <>
                 : <Code>{str(d.reason)}</Code>
@@ -119,7 +131,7 @@ export function describeEvent(action: string, d: Detail): Described {
             ) : null}
           </>
         ),
-        used: ['method', 'reason', 'username'],
+        used: ['method', 'reason', 'username', 'bound'],
       };
     case 'logout':
       return { icon: LogOut, tone: 'neutral', sentence: 'signed out', used: [] };
@@ -139,11 +151,32 @@ export function describeEvent(action: string, d: Detail): Described {
         tone: 'neutral',
         sentence: (
           <>
-            created <Strong>{username}</Strong>
+            added {d.source === 'gitlab' ? 'the GitLab user' : 'the local account'}{' '}
+            <Strong>{username}</Strong>
+            {d.role ? <> as {roleWord(d.role) as string}</> : null}
           </>
         ),
-        used: ['username'],
+        used: ['username', 'user_id', 'source', 'role'],
       };
+    case 'user.updated': {
+      const list = Array.isArray(d.changes) ? (d.changes as Detail[]) : [];
+      const fieldLabels: Record<string, string> = { name: 'Name', email: 'E-mail address' };
+      return {
+        icon: UserCog,
+        tone: 'neutral',
+        sentence: (
+          <>
+            changed the name or e-mail address of <Strong>{username}</Strong>
+          </>
+        ),
+        changes: list.map((c) => ({
+          label: fieldLabels[String(c.field)] ?? String(c.field),
+          from: c.from,
+          to: c.to,
+        })),
+        used: ['username', 'user_id', 'source', 'changes'],
+      };
+    }
     case 'user.role_changed':
       return {
         icon: UserCog,
@@ -169,10 +202,10 @@ export function describeEvent(action: string, d: Detail): Described {
         tone: 'warn',
         sentence: (
           <>
-            reset the password of <Strong>{username ?? 'a user'}</Strong> from the command line
+            reset the password of <Strong>{username ?? 'a user'}</Strong>
           </>
         ),
-        used: ['username'],
+        used: ['username', 'user_id'],
       };
     case 'user.disabled':
       return {
@@ -205,9 +238,10 @@ export function describeEvent(action: string, d: Detail): Described {
           <>
             deleted <Strong>{username}</Strong>
             {forced}
+            {reason}
           </>
         ),
-        used: ['username', 'user_id', 'source', 'forced'],
+        used: ['username', 'user_id', 'source', 'forced', 'reason'],
       };
     case 'mfa.enrolled':
       return {

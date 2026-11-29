@@ -26,6 +26,8 @@ const errorMessages: Record<string, string> = {
   login_failed:
     'Sign-in with GitLab failed. Try again, and contact an administrator if it keeps failing.',
   not_enabled: 'GitLab sign-in is turned off. Use a local account instead.',
+  not_added:
+    'Your GitLab account has not been added to Scanopsis. Ask an administrator to add you.',
 };
 
 /** How long after a restore the sign-in page says that it signed everyone out. */

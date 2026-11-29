@@ -46,6 +46,7 @@ export const auditActions: Record<string, string> = {
   logout: 'Signed out',
   'session.revoked': 'Sessions ended',
   'user.created': 'User created',
+  'user.updated': 'User updated',
   'user.role_changed': 'Role changed',
   'user.password_changed': 'Password changed',
   'user.password_reset': 'Password reset',
