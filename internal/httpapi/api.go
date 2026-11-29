@@ -405,7 +405,13 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
 	if body.Role != nil {
 		role = *body.Role
 	}
-	if msg := auth.CheckUsername(username); msg != "" {
+	// A local username follows the setup page; a GitLab username what
+	// GitLab allows.
+	check := auth.CheckUsername
+	if *body.Source == auth.SourceGitLab {
+		check = auth.CheckGitLabUsername
+	}
+	if msg := check(username); msg != "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", msg)
 		return
 	}

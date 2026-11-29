@@ -106,6 +106,12 @@ func TestCreateGitLabUser(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"temporary_password":null`) {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
+	// GitLab allows usernames up to 255 characters.
+	long := strings.Repeat("d", 255)
+	if rec := e.do("POST", "/api/v1/users", "admin", `{"source":"gitlab","username":"`+long+`"}`); rec.Code != 201 {
+		t.Fatalf("long GitLab username: %d %s", rec.Code, rec.Body.String())
+	}
+	e.audit.events = e.audit.events[:1]
 	msg = assertError(t, e.do("POST", "/api/v1/users", "admin", `{"source":"gitlab","username":"CAROL"}`), 409, "username_taken").Message
 	if msg != `A GitLab user named "CAROL" was already added or has signed in.` {
 		t.Fatalf("message = %q", msg)
@@ -131,10 +137,16 @@ func TestCreateUserValidation(t *testing.T) {
 		{"no username", `{"source":"local"}`, ""},
 		{"bad role", `{"source":"local","username":"a","role":"owner"}`, ""},
 		{"empty username", `{"source":"local","username":""}`, "The username must be 1 to 200 bytes long."},
-		{"control character", `{"source":"gitlab","username":"a\tb"}`, "The username must not contain control characters."},
+		{"control character", `{"source":"local","username":"a\tb"}`, "The username must not contain control characters."},
+		{"gitlab control character", `{"source":"gitlab","username":"a\tb"}`,
+			"A GitLab username can contain only letters, digits, '_', '-' and '.', cannot start with '-' or end in '.', '.git' or '.atom', and has at most 255 characters."},
 		{"long name", `{"source":"local","username":"a","name":"` + strings.Repeat("n", 201) + `"}`, "The name must be at most 200 bytes long."},
 		{"bad e-mail", `{"source":"local","username":"a","email":"nope"}`,
 			"The e-mail address must be empty or look like name@example.com, without spaces, and at most 254 bytes long."},
+		{"gitlab username with a look-alike", "{\"source\":\"gitlab\",\"username\":\"\u212Aate\"}",
+			"A GitLab username can contain only letters, digits, '_', '-' and '.', cannot start with '-' or end in '.', '.git' or '.atom', and has at most 255 characters."},
+		{"gitlab username with a space", `{"source":"gitlab","username":"a b"}`,
+			"A GitLab username can contain only letters, digits, '_', '-' and '.', cannot start with '-' or end in '.', '.git' or '.atom', and has at most 255 characters."},
 		{"gitlab with a name", `{"source":"gitlab","username":"a","name":"A"}`,
 			"GitLab provides the name and e-mail address of a GitLab user. Leave them out."},
 		{"gitlab with an e-mail", `{"source":"gitlab","username":"a","email":"a@example.com"}`,

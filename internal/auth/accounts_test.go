@@ -84,3 +84,21 @@ func TestCleanProfile(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckGitLabUsername accepts what GitLab accepts as a username
+// (Gitlab::PathRegex.namespace_format_regex) and nothing else, so only
+// ASCII is ever compared in any letter case.
+func TestCheckGitLabUsername(t *testing.T) {
+	const msg = "A GitLab username can contain only letters, digits, '_', '-' and '.', " +
+		"cannot start with '-' or end in '.', '.git' or '.atom', and has at most 255 characters."
+	for _, ok := range []string{"a", "_", "alice", "Alice.Smith", "a-b_c.d", ".hidden", "_x-", "a1", "a.gitx", strings.Repeat("a", 255)} {
+		if got := auth.CheckGitLabUsername(ok); got != "" {
+			t.Errorf("%q refused: %q", ok, got)
+		}
+	}
+	for _, bad := range []string{"", "-a", "a.", ".", "-", "a b", "a/b", "a@b", "Kate", "İlker", "ä", "a.git", "a.atom", strings.Repeat("a", 256)} {
+		if got := auth.CheckGitLabUsername(bad); got != msg {
+			t.Errorf("%q: %q, want the rule", bad, got)
+		}
+	}
+}

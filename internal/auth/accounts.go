@@ -6,6 +6,7 @@ package auth
 import (
 	"crypto/rand"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -52,6 +53,25 @@ func CheckUsername(username string) string {
 	}
 	if !utf8.ValidString(username) || strings.ContainsFunc(username, unicode.IsControl) {
 		return "The username must not contain control characters."
+	}
+	return ""
+}
+
+// gitlabUsername is GitLab's own rule for usernames, from
+// Gitlab::PathRegex.namespace_format_regex in the GitLab source
+// (lib/gitlab/path_regex.rb): ASCII letters, digits, '_', '-' and '.', not
+// starting with '-', not ending in '.', at most 255 characters
+// (Namespace::URL_MAX_LENGTH). The '.git' and '.atom' endings are checked
+// apart, as Go has no lookbehind.
+var gitlabUsername = regexp.MustCompile(`^(?:[A-Za-z0-9_.][A-Za-z0-9_.-]{0,253}[A-Za-z0-9_-]|[A-Za-z0-9_])$`)
+
+// CheckGitLabUsername returns a message for a name GitLab would not accept
+// as a username, or "". GitLab users are added by username and matched in
+// any letter case, so only ASCII is ever compared that way.
+func CheckGitLabUsername(username string) string {
+	if !gitlabUsername.MatchString(username) || strings.HasSuffix(username, ".git") || strings.HasSuffix(username, ".atom") {
+		return "A GitLab username can contain only letters, digits, '_', '-' and '.', " +
+			"cannot start with '-' or end in '.', '.git' or '.atom', and has at most 255 characters."
 	}
 	return ""
 }

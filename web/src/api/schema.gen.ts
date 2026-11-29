@@ -1289,7 +1289,7 @@ export interface components {
         UserCreate: {
             /** @enum {string} */
             source: "local" | "gitlab";
-            /** @description The local username, or the GitLab username (in any letter case). */
+            /** @description The local username (1 to 200 bytes, no control characters), or the GitLab username, as GitLab allows it: ASCII letters, digits, '_', '-' and '.', not starting with '-', not ending in '.', '.git' or '.atom', at most 255 characters. A GitLab username matches in any letter case. */
             username: string;
             role?: components["schemas"]["Role"];
             /** @description Local accounts only. Spaces around it are removed. */

@@ -1522,7 +1522,7 @@ components:
       additionalProperties: false
       properties:
         source: { type: string, enum: [local, gitlab] }
-        username: { type: string, minLength: 1, maxLength: 200, description: "The local username, or the GitLab username (in any letter case)." }
+        username: { type: string, minLength: 1, maxLength: 255, description: "The local username (1 to 200 bytes, no control characters), or the GitLab username, as GitLab allows it: ASCII letters, digits, '_', '-' and '.', not starting with '-', not ending in '.', '.git' or '.atom', at most 255 characters. A GitLab username matches in any letter case." }
         role: { $ref: "#/components/schemas/Role" }
         name: { type: string, maxLength: 200, description: Local accounts only. Spaces around it are removed. }
         email: { type: string, maxLength: 254, description: "Local accounts only: empty, or one @ with text on both sides and no spaces. Spaces around it are removed." }

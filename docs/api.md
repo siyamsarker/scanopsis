@@ -2466,7 +2466,7 @@ Type: object
 | `name` | string (maxLength 200) | no | Local accounts only. Spaces around it are removed. |
 | `role` | [Role](#role) | no |  |
 | `source` | string (one of `local`, `gitlab`) | yes |  |
-| `username` | string (minLength 1, maxLength 200) | yes | The local username, or the GitLab username (in any letter case). |
+| `username` | string (minLength 1, maxLength 255) | yes | The local username (1 to 200 bytes, no control characters), or the GitLab username, as GitLab allows it: ASCII letters, digits, '_', '-' and '.', not starting with '-', not ending in '.', '.git' or '.atom', at most 255 characters. A GitLab username matches in any letter case. |
 
 ### UserPage
 
