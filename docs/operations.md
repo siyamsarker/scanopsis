@@ -271,7 +271,8 @@ The message starts with `scanopsis admin:`.
 | `gitlab:alice matches 2 accounts; name one of them:` and a list | Users of two GitLab instances are called `alice`. Run the command again with the right `gitlab-id:<n>` from the list. |
 | `local:root is the last enabled administrator; enable or promote another administrator first` | The change would leave nobody to run Scanopsis. Enable or promote another administrator first. |
 | `no administrator could sign in afterwards: local:root is the last administrator who can sign in with a sign-in method that is on; make another account that can sign in an administrator first` | The other administrators sign in with a method that is off, such as GitLab while GitLab sign-in is off. Make another account that can sign in an administrator first, or turn the other sign-in method on. |
-| `disable-user: SCANOPSIS_LOCAL_LOGIN_ENABLED must be true or false, got "..."` (or `delete-user:`, or `SCANOPSIS_GITLAB_LOGIN_ENABLED`) | `disable-user` and `delete-user` read the sign-in variables as the server does and could not tell whether local or GitLab sign-in is on. Any other setting variable the server refuses stops them the same way, with the server's message. Fix the variable, as the server needs it too. |
+| `disable-user: SCANOPSIS_LOCAL_LOGIN_ENABLED must be true or false, got "..."` (or `delete-user:`, or `SCANOPSIS_GITLAB_LOGIN_ENABLED`) | `disable-user` and `delete-user` read the sign-in variables as the server does and could not tell whether local or GitLab sign-in is on. Any other setting variable the server refuses stops them the same way, with the server's message. Fix the variable, as the server needs it too. With `--force` the change is made anyway, after a warning that starts with `could not tell whether an administrator can sign in afterwards`. |
+| `unknown flag "--force" for enable-user.` | Only `disable-user` and `delete-user` take `--force`, and only once. Leave the flag out. |
 | `the database has no schema yet: run the server once first so it can create it.` | Start the server once with `docker compose up -d`. |
 | `SCANOPSIS_DATABASE_URL (or SCANOPSIS_DATABASE_URL_FILE) is not set` | You ran the command outside the container. Use `docker compose exec scanopsis`. |
 
@@ -308,13 +309,25 @@ The account gitlab:alice was disabled and signed out everywhere.
 ```
 
 Every session of the account ends at once. Then get an administrator back in
-one of these ways:
+one of these ways. Never enable the compromised account before its password
+and two-factor setup are replaced: whoever took it over knows both.
 
-- **The account was a local one and you control it again:** run
-  `enable-user local:<name>`, then
+- **Another administrator account is disabled:** if that account may be
+  compromised too, or its owner lost the password or phone, run
   [`reset-password <name>`](#reset-a-password) and
-  [`reset-2fa local:<name>`](#reset-two-factor-authentication). The old
-  password and two-factor setup stop working.
+  [`reset-2fa local:<name>`](#reset-two-factor-authentication) for it first,
+  then `enable-user local:<name>`. For a GitLab account, run
+  `enable-user gitlab:<name>` once you know its GitLab account is secure.
+- **The account was a local one and you control it again:** while it is
+  still disabled, run [`reset-password <name>`](#reset-a-password) and
+  [`reset-2fa local:<name>`](#reset-two-factor-authentication), then
+  `enable-user local:<name>`. The old password and two-factor setup stopped
+  working before the account can sign in again.
+- **The account was a GitLab one:** its password and two-factor setup live
+  in GitLab, so Scanopsis cannot replace them. Secure the GitLab account
+  first: have a GitLab administrator reset its password and two-factor
+  setup and revoke its sessions and tokens. Only then run
+  `enable-user gitlab:<name>`.
 - **Another administrator exists but signs in with a method that is off:**
   turn that method on, see [turn local sign-in on
   again](#turn-local-sign-in-on-again) or [turn GitLab sign-in on
@@ -334,6 +347,10 @@ one of these ways:
   where the token creates a new local administrator. The other accounts and
   all data stay. Scanopsis makes the token only at start, so the restart is
   needed.
+
+Then check the **Audit log** page for changes the account made, such as new
+administrators, changed settings or deleted services, and undo them, see
+[read the audit log](#read-the-audit-log).
 
 ### Turn local sign-in on again
 
