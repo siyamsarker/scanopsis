@@ -480,11 +480,14 @@ tour; the linked guides give the steps.
   - A new local account gets a temporary password, shown once, with **Copy
     password**. Give it to the person over a safe channel and select **Done**;
     the dialog closes only that way. At the first sign-in they set up
-    two-factor sign-in and choose their own password.
+    two-factor sign-in and then choose their own password.
   - A GitLab user is added by GitLab username and says **Waiting for first
-    sign-in**, with **Not signed in yet** as the last sign-in. The first person
-    to sign in with GitLab under that username, in any letter case, gets the
-    account and its role for good, so check the spelling. See [who gets an
+    sign-in**, with **Not signed in yet** as the last sign-in. Whoever first
+    signs in with GitLab under that username, in any letter case, gets the
+    account and its role for good. So add the username the person has in
+    GitLab now, shortly before they sign in: if they renamed themselves and
+    someone else took the old name, that other person would get the account.
+    Delete entries that wait for a long time. See [who gets an
     account](integrations/gitlab-sso.md#who-gets-an-account).
   - For a local account, the actions menu also has **Edit name and e-mail**
     and, for anyone but you, **Reset password**: after you confirm, the
@@ -502,11 +505,12 @@ tour; the linked guides give the steps.
   retention. Changes apply when you save, without a restart. See the
   [configuration reference](configuration.md). In **Sign-in**, the switches
   **Local accounts** and **GitLab accounts** turn each way of signing in on or
-  off, and **GitLab sign-up** decides whether GitLab users nobody added get a
-  Viewer account at the first sign-in. One of them always stays on, and Scanopsis refuses a change, here or
-  on the **Users** page, after which no enabled admin could sign in. These
+  off. One of these two always stays on, and Scanopsis refuses a change, here
+  or on the **Users** page, after which no enabled admin could sign in. These
   checks do not look at allowed groups or two-factor sign-in. People already
-  signed in stay signed in until their session ends.
+  signed in stay signed in until their session ends. **GitLab sign-up**
+  decides whether GitLab users nobody added get a Viewer account at the first
+  sign-in.
 
 ## Common jobs
 

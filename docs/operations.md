@@ -187,7 +187,8 @@ It is shown only now and is not stored anywhere. The password must be changed, a
 ```
 
 Without `--role admin` the account is a viewer. `--name` and `--email` are
-optional; you can also write `--role=admin`. The username follows the rules of
+optional; you can also write `--role=admin`. Write `--` before a username
+that starts with `-`. The username follows the rules of
 the setup page: 1 to 200 bytes, no control characters, and not taken by
 another local account (letter case counts, as at sign-in). An e-mail address
 is empty or has one `@` with text on both sides and no spaces; Scanopsis does

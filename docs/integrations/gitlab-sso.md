@@ -149,13 +149,16 @@ Scanopsis looks for the person's account in this order:
 
 1. **Added by an administrator.** On the **Users** page, **Add person** with
    **GitLab user** adds someone by GitLab username, with a role (Viewer unless
-   you choose Admin). Until the first sign-in the row says "Waiting for first
+   you choose Admin). The username must be one GitLab allows: letters, digits,
+   `_`, `-` and `.`, not starting with `-` and not ending in `.`, `.git` or
+   `.atom`. Until the first sign-in the row says "Waiting for first
    sign-in". The first GitLab user who signs in with that username, in any
    letter case, through the GitLab URL saved when you added them, gets this
    account and its role. From then on the account belongs to that GitLab user
    for good, whatever username they use later.
 2. **GitLab sign-up.** Anyone else gets an account with the role **Viewer**,
-   but only while **GitLab sign-up** is on.
+   but only while **GitLab sign-up** is on. The audit log says of that
+   sign-in that it got a Viewer account through GitLab sign-up.
 3. **Refused.** Otherwise the sign-in page says "Your GitLab account has not
    been added to Scanopsis. Ask an administrator to add you." The audit log
    records a failed sign-in with the reason `not_added`, and no account is
@@ -165,10 +168,23 @@ Every account is tied to the numeric GitLab user ID and to your GitLab URL.
 The username, the name and the e-mail address come from GitLab at every
 sign-in.
 
-Because the first person to sign in with the username gets the account,
-check the spelling before you add someone, and add GitLab usernames only: a
-mistyped name could belong to someone else on your GitLab. Remove an entry
-that is still waiting with **Delete user** if it is wrong. Scanopsis refuses
+Scanopsis ties an added entry by username only, so it matters which
+username you add:
+
+- Add the exact username the person has in GitLab today. Check it on their
+  GitLab profile just before you add them.
+- The entry, and its role, go for good to whoever first signs in with that
+  username. GitLab lets people rename themselves, and lets someone else take
+  a name that was freed. If the person renamed themselves and someone else
+  took the old name before the first sign-in, that other person gets the
+  account.
+- So add people shortly before they sign in, and delete entries that wait
+  for a long time. For an administrator, you can add them as a viewer and
+  make them an admin once you checked who signed in: the audit log shows
+  that sign-in with the GitLab user ID.
+
+A mistyped name could also belong to someone else on your GitLab. Remove an
+entry that is still waiting with **Delete user** if it is wrong. Scanopsis refuses
 to add a username that a GitLab user of the same GitLab URL already has in
 Scanopsis, waiting or signed in. If someone who already has an account renames
 themselves in GitLab to a username an administrator added, they keep their
@@ -176,7 +192,9 @@ account and its role at the next sign-in, and Scanopsis removes the added
 entry; the audit log records that as deleted by Scanopsis, with the reason.
 
 An entry that is still waiting can be made admin or viewer, disabled, enabled
-and deleted. It has no two-factor setup yet. If you later change the GitLab
+and deleted. It has no two-factor setup yet. A disabled entry keeps waiting:
+a sign-in with its username is refused as disabled, and the entry is tied to
+nobody until you enable it. If you later change the GitLab
 URL, waiting entries no longer match anyone: add those people again.
 
 ### GitLab sign-up
