@@ -8,6 +8,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -41,6 +42,7 @@ func signIn(t *testing.T, pool *pgxpool.Pool, id int64, username string, signUp 
 	return store.SignInGitLabUser(context.Background(), pool, store.GitLabSignIn{
 		Issuer: testIssuer, UserID: id, Username: username,
 		Name: "Name " + username, Email: username + "@example.com", SignUp: signUp,
+		WaitingName: strings.ToLower(username),
 	})
 }
 
@@ -202,6 +204,32 @@ func TestSignInGitLabUser(t *testing.T) {
 		}
 	})
 
+	t.Run("no waiting name", func(t *testing.T) {
+		t.Parallel()
+		pool := storetest.New(t)
+		kate := addPending(t, pool, testIssuer, "kate", store.RoleAdmin)
+		// A username outside the rule, which would fold to the waiting name
+		// in the database, matches nothing: refused without sign-up, a new
+		// viewer with it, and the entry keeps waiting either way.
+		in := store.GitLabSignIn{Issuer: testIssuer, UserID: 21, Username: "\u212Aate"}
+		if _, err := store.SignInGitLabUser(ctx, pool, in); !errors.Is(err, store.ErrNotAdded) {
+			t.Fatalf("sign-up off: %v, want ErrNotAdded", err)
+		}
+		in.SignUp = true
+		r, err := store.SignInGitLabUser(ctx, pool, in)
+		if err != nil || !r.Created || r.Bound || r.User.ID == kate.ID || r.User.Role != store.RoleViewer {
+			t.Fatalf("sign-up on: %+v, %v", r, err)
+		}
+		if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1 AND gitlab_user_id IS NULL", kate.ID); n != 1 {
+			t.Fatalf("waiting entry changed (%d)", n)
+		}
+		// A known user is found by the ID whatever the username is.
+		in.Username = "\u212Aate2"
+		if r, err := store.SignInGitLabUser(ctx, pool, in); err != nil || r.Created || r.Bound {
+			t.Fatalf("known user: %+v, %v", r, err)
+		}
+	})
+
 	t.Run("sign-up", func(t *testing.T) {
 		t.Parallel()
 		pool := storetest.New(t)
@@ -286,7 +314,7 @@ func TestSignInGitLabUserConcurrently(t *testing.T) {
 	for i := range n {
 		wg.Go(func() {
 			results[i], errs[i] = store.SignInGitLabUser(context.Background(), pool, store.GitLabSignIn{
-				Issuer: testIssuer, UserID: 13, Username: "gus", SignUp: true,
+				Issuer: testIssuer, UserID: 13, Username: "gus", WaitingName: "gus", SignUp: true,
 			})
 		})
 	}

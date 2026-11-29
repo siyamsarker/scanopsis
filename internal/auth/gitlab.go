@@ -397,7 +397,7 @@ func (g *GitLab) complete(w http.ResponseWriter, r *http.Request) (string, *fail
 	// The user is identified by this GitLab instance and the id there: the
 	// same id on another instance is another person.
 	res, err := g.users.SignInGitLabUser(ctx, store.GitLabSignIn{
-		Issuer: g.opts.IssuerURL, UserID: id, Username: username,
+		Issuer: g.opts.IssuerURL, UserID: id, Username: username, WaitingName: waitingName(username),
 		Name: claims.Name, Email: claims.Email, SignUp: g.opts.SignUp,
 	})
 	if errors.Is(err, store.ErrNotAdded) {
@@ -477,4 +477,15 @@ func readOIDCCookie(r *http.Request, name string) (oidcCookie, error) {
 	}
 	c.ReturnTo = sanitizeReturnTo(c.ReturnTo)
 	return c, nil
+}
+
+// waitingName is the form of a GitLab username that is compared with the
+// entries an administrator added: ASCII in lower case. A username outside
+// GitLab's own rule gives "", so it never matches such an entry, and the
+// user signs in as any other GitLab user.
+func waitingName(username string) string {
+	if CheckGitLabUsername(username) != "" {
+		return ""
+	}
+	return strings.ToLower(username)
 }

@@ -45,8 +45,8 @@ func TempPassword() (string, error) {
 }
 
 // CheckUsername returns a message for a username that is not 1 to 200
-// bytes of valid text without control characters, or "". The setup page,
-// new accounts and GitLab users added by an administrator use it.
+// bytes of valid text without control characters, or "". The setup page and
+// new local accounts use it; GitLab usernames follow CheckGitLabUsername.
 func CheckUsername(username string) string {
 	if username == "" || len(username) > maxUsernameBytes {
 		return "The username must be 1 to 200 bytes long."

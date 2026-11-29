@@ -295,7 +295,7 @@ func (q *Queries) GetLocalUserByUsername(ctx context.Context, username string) (
 const getPendingGitLabUserForUpdate = `-- name: GetPendingGitLabUserForUpdate :one
 SELECT id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer FROM users
 WHERE source = 'gitlab' AND gitlab_issuer = $1 AND gitlab_user_id IS NULL
-  AND lower(username) = lower($2)
+  AND lower(username) = $2
 FOR UPDATE
 `
 

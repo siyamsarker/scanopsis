@@ -50,7 +50,7 @@ FOR UPDATE;
 -- name: GetPendingGitLabUserForUpdate :one
 SELECT * FROM users
 WHERE source = 'gitlab' AND gitlab_issuer = @gitlab_issuer AND gitlab_user_id IS NULL
-  AND lower(username) = lower(@username)
+  AND lower(username) = @username
 FOR UPDATE;
 
 -- BindGitLabUser gives a waiting row its GitLab user, with the username,

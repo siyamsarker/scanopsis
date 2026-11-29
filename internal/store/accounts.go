@@ -87,6 +87,10 @@ type GitLabSignIn struct {
 	UserID int64
 	// Username, Name and Email are as GitLab reports them now.
 	Username, Name, Email string
+	// WaitingName is the username to match against the rows an administrator
+	// added: ASCII, already in lower case. Empty means that no waiting row
+	// may match, as for a username outside GitLab's own rule.
+	WaitingName string
 	// SignUp gives a GitLab user whom no administrator added a viewer
 	// account; without it such a user is refused with ErrNotAdded.
 	SignUp bool
@@ -110,7 +114,7 @@ type GitLabSignInResult struct {
 //  1. The row of the GitLab user ID is updated with the username, name and
 //     e-mail from GitLab. A waiting row with the new username, which an
 //     administrator added for the name the user now has, is removed.
-//  2. Otherwise a waiting row with the username, in any letter case, is
+//  2. Otherwise a waiting row with the name WaitingName is
 //     tied to the GitLab user and keeps its role. A disabled waiting row is
 //     returned as it is and keeps waiting, so the sign-in is refused and
 //     the row is not given to anyone while an administrator holds it.
@@ -135,10 +139,14 @@ func SignInGitLabUser(ctx context.Context, pool *pgxpool.Pool, in GitLabSignIn) 
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		pending, err := q.GetPendingGitLabUserForUpdate(ctx, GetPendingGitLabUserForUpdateParams{GitlabIssuer: iss, Username: in.Username})
-		waiting := err == nil
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
+		var pending User
+		waiting := false
+		if in.WaitingName != "" {
+			pending, err = q.GetPendingGitLabUserForUpdate(ctx, GetPendingGitLabUserForUpdateParams{GitlabIssuer: iss, Username: in.WaitingName})
+			waiting = err == nil
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
 		}
 		switch {
 		case known:

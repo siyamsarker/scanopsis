@@ -244,7 +244,7 @@ func TestSuccessfulSignIn(t *testing.T) {
 	}
 	got := e.users.calls[0]
 	want := store.GitLabSignIn{
-		Issuer: e.fake.IssuerURL(), UserID: 42, Username: "alice", Name: "Alice Example",
+		Issuer: e.fake.IssuerURL(), UserID: 42, Username: "alice", WaitingName: "alice", Name: "Alice Example",
 		Email: "alice@example.com", SignUp: false,
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -259,6 +259,37 @@ func TestSuccessfulSignIn(t *testing.T) {
 	}
 	if e.fake.UserinfoCalls() != 0 {
 		t.Error("userinfo called although no allow-list is set")
+	}
+}
+
+// A username is compared with the entries an administrator added only in its
+// ASCII lower-case form, and only when GitLab's own rule allows it; any other
+// username still signs in, but matches no entry.
+func TestWaitingNameOfGitLabUsername(t *testing.T) {
+	for _, tc := range []struct{ username, want string }{
+		{"alice", "alice"},
+		{"Kate.Smith_1", "kate.smith_1"},
+		{"\u212Aate", ""},
+		{"\u0130stanbul", ""},
+		{"j\u00e4ger", ""},
+		{"a b", ""},
+		{"a@b", ""},
+		{"team.git", ""},
+		{"-kate", ""},
+	} {
+		e := newEnv(t, nil)
+		u := alice
+		u.Username = tc.username
+		e.fake.SetUser(u)
+		rec := e.signIn("/services")
+		e.wantRedirect(rec, "/services")
+		if len(e.users.calls) != 1 {
+			t.Fatalf("%q: %d sign-ins", tc.username, len(e.users.calls))
+		}
+		got := e.users.calls[0]
+		if got.WaitingName != tc.want || got.Username != tc.username {
+			t.Errorf("%q: username %q, waiting name %q, want %q", tc.username, got.Username, got.WaitingName, tc.want)
+		}
 	}
 }
 
