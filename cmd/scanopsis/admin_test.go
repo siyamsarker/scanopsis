@@ -93,6 +93,109 @@ func TestAdminUsageErrors(t *testing.T) {
 	}
 }
 
+// TestAdminUnknownFlags names a flag a command does not take, instead of
+// complaining about the account.
+func TestAdminUnknownFlags(t *testing.T) {
+	const onlyForce = "; it accepts only --force, once."
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"enable-user", "--force", "local:a"}, `unknown flag "--force" for enable-user.`},
+		{[]string{"reset-2fa", "--force", "local:a"}, `unknown flag "--force" for reset-2fa.`},
+		{[]string{"reset-password", "--force"}, `unknown flag "--force" for reset-password.`},
+		{[]string{"reset-password", "root", "-x"}, `unknown flag "-x" for reset-password.`},
+		{[]string{"export-report", "--force", "1"}, `unknown flag "--force" for export-report.`},
+		{[]string{"export-report", "--all"}, `unknown flag "--all" for export-report.`},
+		{[]string{"delete-user", "--force", "--force", "local:a"}, `unknown flag "--force" for delete-user` + onlyForce},
+		{[]string{"disable-user", "--force=false", "local:a"}, `unknown flag "--force=false" for disable-user` + onlyForce},
+		{[]string{"disable-user", "-f", "local:a"}, `unknown flag "-f" for disable-user` + onlyForce},
+		// A negative number is not a flag: the scan ID is wrong.
+		{[]string{"export-report", "-5"}, "the ID of a scan, a positive number."},
+		{[]string{"disable-user", "--force"}, "needs exactly one argument: the account"},
+	} {
+		code, _, errs := runAdminArgs(map[string]string{"SCANOPSIS_DATABASE_URL": "postgres://127.0.0.1:1/x"}, c.args...)
+		if code != 2 || !strings.Contains(errs, c.want) {
+			t.Errorf("%v: code %d stderr %q; want 2 and %q", c.args, code, errs, c.want)
+		}
+	}
+}
+
+// TestForcedWarnings: the way back never gives a compromised account back
+// before its credentials are replaced, names the other ways back, and asks
+// for a look at the audit log.
+func TestForcedWarnings(t *testing.T) {
+	root := store.User{Source: "local", Username: "root"}
+	alice := store.User{Source: "gitlab", Username: "alice"}
+	unknown := fmt.Errorf("%w: %w", store.ErrSignInUnknown, errors.New(`SCANOPSIS_GITLAB_LOGIN_ENABLED must be true or false, got "maybe"`))
+	inOrder := func(s string, parts ...string) bool {
+		for _, p := range parts {
+			i := strings.Index(s, p)
+			if i < 0 {
+				return false
+			}
+			s = s[i+len(p):]
+		}
+		return true
+	}
+	for _, c := range []struct {
+		name     string
+		cmd      string
+		user     store.User
+		bypassed error
+		order    []string
+		has      []string
+		lacks    []string
+	}{
+		{"last admin, local, disabled", "disable-user", root, store.ErrLastAdmin,
+			[]string{"reset-password root", "reset-2fa local:root", "while it is still disabled", "enable-user local:root"},
+			[]string{"no enabled administrator is left", "another administrator account is disabled", "setup token", "Audit log page", "Lock out a compromised administrator"}, nil},
+		{"last admin, gitlab, disabled", "disable-user", alice, store.ErrLastAdmin,
+			[]string{"enable-user gitlab:alice", "once the GitLab account is secured"},
+			[]string{"another administrator account is disabled", "Audit log page"}, []string{"reset-password alice"}},
+		{"last admin, deleted", "delete-user", root, store.ErrLastAdmin, nil,
+			[]string{"another administrator account is disabled", "setup token", "Audit log page"}, []string{"enable-user local:root"}},
+		{"no admin can sign in, local, disabled", "disable-user", root, store.ErrNoAdminCanSignIn,
+			[]string{"Turn local sign-in on again", "reset-password root", "reset-2fa local:root", "enable-user local:root"},
+			[]string{"no administrator can sign in afterwards", "Audit log page"}, nil},
+		{"no admin can sign in, gitlab, disabled", "disable-user", alice, store.ErrNoAdminCanSignIn,
+			[]string{"enable-user gitlab:alice", "once the GitLab account is secured"}, []string{"Audit log page"}, []string{"reset-password alice"}},
+		{"no admin can sign in, deleted", "delete-user", root, store.ErrNoAdminCanSignIn, nil,
+			[]string{"Turn GitLab sign-in on again", "Audit log page"}, []string{"enable-user local:root"}},
+		{"settings unreadable", "disable-user", root, unknown, nil,
+			[]string{"could not tell whether an administrator can sign in afterwards", `got "maybe"`, "made anyway", "Lock out a compromised administrator"}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := forcedWarning(c.cmd, c.user, c.bypassed)
+			if !inOrder(w, c.order...) {
+				t.Errorf("not in the order %q:\n%s", c.order, w)
+			}
+			for _, h := range c.has {
+				if !strings.Contains(w, h) {
+					t.Errorf("lacks %q:\n%s", h, w)
+				}
+			}
+			for _, l := range c.lacks {
+				if strings.Contains(w, l) {
+					t.Errorf("has %q:\n%s", l, w)
+				}
+			}
+		})
+	}
+
+	// A forced change whose sign-in check could not be read goes ahead,
+	// with the warning, and is marked forced.
+	f := &fakeBackend{users: []store.User{{ID: 3, Source: "local", Username: "root"}}, refuse: unknown}
+	var out, warn bytes.Buffer
+	if err := f.backend().changeAccess(context.Background(), "disable-user", ref(t, "local:root"), true, &out, &warn); err != nil ||
+		!strings.Contains(warn.String(), "could not tell whether an administrator can sign in afterwards") {
+		t.Fatalf("forced: %v, stderr %q", err, warn.String())
+	}
+	if !reflect.DeepEqual(f.rec.events, []string{"cli user.disabled root forced"}) {
+		t.Fatalf("audit %v", f.rec.events)
+	}
+}
+
 func TestAdminDatabaseURL(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "url")
@@ -549,7 +652,7 @@ func TestAccessCommandsForce(t *testing.T) {
 	}{
 		{"disable-user", store.ErrLastAdmin, []string{
 			"scanopsis admin: warning: local:root is the last enabled administrator",
-			"no enabled administrator is left", "enable-user local:root",
+			"no enabled administrator is left", "reset-password root", "enable-user local:root",
 			"restart the server", "setup token", "Lock out a compromised administrator"}},
 		{"delete-user", store.ErrNoAdminCanSignIn, []string{
 			"scanopsis admin: warning: no administrator can sign in afterwards: local:root is the last administrator who can sign in",

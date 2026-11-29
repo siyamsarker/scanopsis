@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -467,7 +468,7 @@ func TestIntegrationAdminKeepsAnAdministratorWhoCanSignIn(t *testing.T) {
 func TestIntegrationAdminForce(t *testing.T) {
 	ctx := context.Background()
 	e := newAdminEnv(t)
-	e.localUser(t, "root", "the root passphrase")
+	root := e.localUser(t, "root", "the root passphrase")
 	vic := e.localUser(t, "vic", "the vic passphrase")
 	if _, err := e.q.SetUserRole(ctx, store.SetUserRoleParams{ID: vic.ID, Role: store.RoleViewer}); err != nil {
 		t.Fatal(err)
@@ -519,18 +520,41 @@ func TestIntegrationAdminForce(t *testing.T) {
 		t.Fatalf("forced events %d", forcedEvents())
 	}
 
-	// The way back for a disabled local administrator: enable, new password.
+	// The way back for a disabled local administrator: a new password and
+	// two-factor setup while the account is still disabled, then enable it.
+	sessionsOf := func(name string) int {
+		return e.count(t, "SELECT count(*) FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.username = $1", name)
+	}
+	e.session(t, root.ID, 9)
+	for _, args := range [][]string{{"reset-password", "root"}, {"reset-2fa", "local:root"}} {
+		if code, _, errs := e.run(args...); code != 0 {
+			t.Fatalf("%v: code %d stderr %q", args, code, errs)
+		}
+		if n := e.count(t, "SELECT count(*) FROM users WHERE username = 'root' AND disabled_at IS NOT NULL"); n != 1 {
+			t.Fatalf("%v enabled root", args)
+		}
+	}
+	if n := sessionsOf("root"); n != 0 {
+		t.Fatalf("%d sessions of root left", n)
+	}
 	if code, _, errs := e.run("enable-user", "local:root"); code != 0 {
 		t.Fatalf("enable: code %d stderr %q", code, errs)
 	}
-	if code, _, errs := e.run("reset-password", "root"); code != 0 {
-		t.Fatalf("reset-password: code %d stderr %q", code, errs)
+
+	// Starting over: once no administrator account is left, the server
+	// makes a setup token at the next start.
+	if code, _, errs := e.run("delete-user", "--force", "local:root"); code != 0 {
+		t.Fatalf("delete root: code %d stderr %q", code, errs)
+	}
+	setup := auth.NewSetup(e.q, nil, nil, nil, auth.NewRateLimiter(time.Minute, 5, nil), nil)
+	if token, err := setup.PrepareToken(ctx); err != nil || token == "" {
+		t.Fatalf("setup token %q, %v", token, err)
 	}
 
 	// Other commands do not take --force.
-	for _, args := range [][]string{{"enable-user", "--force", "local:root"}, {"reset-2fa", "--force", "local:root"}} {
-		if code, _, _ := e.run(args...); code != 2 {
-			t.Errorf("%v: code %d, want 2", args, code)
+	for _, args := range [][]string{{"enable-user", "--force", "local:vic"}, {"reset-2fa", "--force", "local:vic"}} {
+		if code, _, errs := e.run(args...); code != 2 || !strings.Contains(errs, `unknown flag "--force" for `+args[0]) {
+			t.Errorf("%v: code %d stderr %q, want 2 and the unknown flag", args, code, errs)
 		}
 	}
 }

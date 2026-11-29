@@ -71,9 +71,10 @@ Commands:
 
 --force (disable-user and delete-user only) makes the change even for the
 last enabled administrator or the last one who can sign in, for example to
-lock out a compromised administrator at once. The command then prints a
-warning that says how to get an administrator back, and the audit log marks
-the change as forced. On any other account --force changes nothing.
+lock out a compromised administrator at once, and also when the sign-in
+settings cannot be read. The command then prints a warning that says how to
+get an administrator back, and the audit log marks the change as forced. On
+any other account --force changes nothing.
 
 An account is written one of these ways:
   local:<username>   a local account
@@ -133,7 +134,10 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 	var exec func(context.Context, *adminBackend, io.Writer) error
 	switch cmd, rest := args[0], args[1:]; cmd {
 	case "reset-password":
-		if len(rest) != 1 || rest[0] == "" || strings.HasPrefix(rest[0], "-") {
+		if f := unknownFlag(rest); f != "" {
+			return usageError(stderr, fmt.Sprintf("unknown flag %q for %s.", f, cmd))
+		}
+		if len(rest) != 1 || rest[0] == "" {
 			return usageError(stderr, "reset-password needs exactly one argument: the username of a local account.")
 		}
 		exec = func(ctx context.Context, b *adminBackend, out io.Writer) error {
@@ -141,13 +145,18 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 		}
 	case "reset-2fa", "disable-user", "enable-user", "delete-user":
 		force := false
+		onlyForce := "."
 		if cmd == "disable-user" || cmd == "delete-user" {
 			if i := slices.Index(rest, "--force"); i >= 0 {
 				force = true
 				rest = slices.Delete(slices.Clone(rest), i, i+1)
 			}
+			onlyForce = "; it accepts only --force, once."
 		}
-		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
+		if f := unknownFlag(rest); f != "" {
+			return usageError(stderr, fmt.Sprintf("unknown flag %q for %s%s", f, cmd, onlyForce))
+		}
+		if len(rest) != 1 {
 			return usageError(stderr, cmd+" needs exactly one argument: the account, such as local:<username> or gitlab:<username>.")
 		}
 		ref, ok := parseAccount(rest[0])
@@ -161,6 +170,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 			return b.changeAccess(ctx, cmd, ref, force, out, stderr)
 		}
 	case "export-report":
+		if f := unknownFlag(rest); f != "" {
+			return usageError(stderr, fmt.Sprintf("unknown flag %q for %s.", f, cmd))
+		}
 		var id int64
 		if len(rest) == 1 {
 			id, err = strconv.ParseInt(rest[0], 10, 64)
@@ -245,6 +257,17 @@ func signInFromSettings(getenv func(string) string, readFile func(string) ([]byt
 		}
 		return settings.SignInFromRows(rows, seeds)
 	}
+}
+
+// unknownFlag returns the first argument that is written as a flag, or "".
+// A negative number is not a flag.
+func unknownFlag(args []string) string {
+	for _, a := range args {
+		if len(a) > 1 && a[0] == '-' && (a[1] < '0' || a[1] > '9') {
+			return a
+		}
+	}
+	return ""
 }
 
 func usageError(stderr io.Writer, msg string) int {
@@ -447,28 +470,47 @@ func (b *adminBackend) changeAccess(ctx context.Context, cmd string, ref account
 }
 
 // forcedWarning says what is true after a forced change and how to get an
-// administrator back.
+// administrator back. A compromised account is never given back before its
+// password and two-factor setup are replaced, or, for a GitLab account,
+// before the GitLab account is secured.
 func forcedWarning(cmd string, user store.User, bypassed error) string {
 	name := accountName(user)
-	const guide = `See "Lock out a compromised administrator" in the operations guide.`
-	if errors.Is(bypassed, store.ErrLastAdmin) {
-		again := "enable a disabled administrator with enable-user"
-		if cmd == "disable-user" {
-			again = "run enable-user " + name
-		}
-		return name + " is the last enabled administrator, so no enabled administrator is left afterwards. " +
-			"To get one back, " + again + " (for a local account, then reset-password and reset-2fa), " +
-			"or, once no administrator account is left at all, restart the server: its log then shows a setup token, " +
-			"and the setup page creates a new local administrator. " + guide
+	const (
+		audit = "Then check the Audit log page for changes the account made. "
+		guide = `See "Lock out a compromised administrator" in the operations guide.`
+	)
+	if errors.Is(bypassed, store.ErrSignInUnknown) {
+		return bypassed.Error() + ". The change is made anyway. If no administrator can sign in afterwards, " +
+			"get one back as the operations guide describes. " + audit + guide
 	}
-	again := ""
+	// back gives the account itself back; a deleted account is gone.
+	back := ""
 	if cmd == "disable-user" {
-		again = ", or run enable-user " + name
+		if user.Source == auth.SourceLocal {
+			back = "to give " + name + " back once you control it, first run reset-password " + user.Username +
+				" and reset-2fa " + name + " while it is still disabled, then enable-user " + name
+		} else {
+			back = "to give " + name + " back, run enable-user " + name + " only once the GitLab account is secured"
+		}
 	}
-	return "no administrator can sign in afterwards: " + name + " is the last administrator who can sign in " +
+	if errors.Is(bypassed, store.ErrLastAdmin) {
+		out := name + " is the last enabled administrator, so no enabled administrator is left afterwards. " +
+			"To get one back: if another administrator account is disabled, reset its password and two-factor " +
+			"with reset-password and reset-2fa if needed, then run enable-user for it; "
+		if back != "" {
+			out += back + "; "
+		}
+		return out + "or, once no administrator account is left at all, restart the server: its log then shows " +
+			"a setup token, and the setup page creates a new local administrator. " + audit + guide
+	}
+	out := "no administrator can sign in afterwards: " + name + " is the last administrator who can sign in " +
 		"with a sign-in method that is on. To get one back, turn on the sign-in method of another administrator " +
 		`("Turn local sign-in on again" or "Turn GitLab sign-in on again" in the operations guide), then reset that ` +
-		"account's password with reset-password if it is a local account" + again + ". " + guide
+		"account's password with reset-password if it is a local account"
+	if back != "" {
+		out += "; or, " + back
+	}
+	return out + ". " + audit + guide
 }
 
 func (b *adminBackend) findUser(ctx context.Context, ref accountRef) (store.User, error) {
