@@ -89,6 +89,11 @@ function plural(n: number, one: string, other = `${one}s`) {
 /** The icon, tone, sentence and changes of one event. */
 export function describeEvent(action: string, d: Detail): Described {
   const username = str(d.username);
+  // A command-line lockout forced past the administrator checks.
+  const forced =
+    d.forced === true ? (
+      <span className="text-text-muted">, forced past the administrator checks</span>
+    ) : null;
   const path = str(d.gitlab_project_path);
   const method = str(d.method);
   const how = method ? methodWords[method] : undefined;
@@ -176,9 +181,10 @@ export function describeEvent(action: string, d: Detail): Described {
         sentence: (
           <>
             disabled <Strong>{username}</Strong>
+            {forced}
           </>
         ),
-        used: ['username', 'user_id', 'source'],
+        used: ['username', 'user_id', 'source', 'forced'],
       };
     case 'user.enabled':
       return {
@@ -198,9 +204,10 @@ export function describeEvent(action: string, d: Detail): Described {
         sentence: (
           <>
             deleted <Strong>{username}</Strong>
+            {forced}
           </>
         ),
-        used: ['username', 'user_id', 'source'],
+        used: ['username', 'user_id', 'source', 'forced'],
       };
     case 'mfa.enrolled':
       return {

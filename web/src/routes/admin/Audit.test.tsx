@@ -356,6 +356,16 @@ describe('audit wording', () => {
     );
     expect(sentence('session.revoked', { scope: 'one' })).toBe('ended one of their sessions');
     expect(sentence('user.disabled', { username: 'dave' })).toBe('disabled dave');
+    // A lockout forced past the administrator checks from the command line says so.
+    expect(sentence('user.disabled', { username: 'root', forced: true })).toBe(
+      'disabled root, forced past the administrator checks',
+    );
+    expect(sentence('user.deleted', { username: 'ada', forced: true })).toBe(
+      'deleted ada, forced past the administrator checks',
+    );
+    expect(describeEvent('user.deleted', { username: 'ada', forced: true }).used).toContain(
+      'forced',
+    );
     expect(sentence('mfa.verified', { method: 'recovery' })).toBe(
       'passed two-factor with a recovery code',
     );
