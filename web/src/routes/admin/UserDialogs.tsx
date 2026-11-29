@@ -32,12 +32,37 @@ const roleOptions = [
 type Source = 'local' | 'gitlab';
 type FieldName = 'username' | 'name' | 'email';
 
-/** The API reports one message per refusal; attach it to the field it talks about. */
-function fieldOf(message: string): FieldName {
-  const text = message.toLowerCase();
-  if (text.includes('e-mail')) return 'email';
-  if (text.startsWith('the name')) return 'name';
-  return 'username';
+/**
+ * The field a refusal of the API is about: by its code and, for a 400, by
+ * the start of the message the server writes for each field; null when it
+ * is about the request as a whole.
+ */
+function fieldOf(error: ApiError): FieldName | null {
+  if (error.code === 'username_taken') return 'username';
+  if (error.status !== 400 || error.code !== 'invalid_request') return null;
+  const m = error.message;
+  if (m.startsWith('The e-mail address')) return 'email';
+  if (m.startsWith('The name')) return 'name';
+  if (m.startsWith('The username') || m.startsWith('A GitLab username')) return 'username';
+  return null;
+}
+
+/**
+ * Shows a refusal next to its field when the form shows that field, and in
+ * the form's general area otherwise.
+ */
+function showRefusal(
+  error: ApiError,
+  shown: FieldName[],
+  setErrors: (errors: Partial<Record<FieldName, string>>) => void,
+  setFailure: (message: string) => void,
+) {
+  const field = error instanceof ApiError ? fieldOf(error) : null;
+  if (field && shown.includes(field)) {
+    setErrors({ [field]: error.message });
+  } else {
+    setFailure(describeError(error));
+  }
 }
 
 /** Props that tie an input to its hint and, when there is one, its problem. */
@@ -130,16 +155,13 @@ export function AddPersonDialog({
           description: `${created.user.username} gets access at the first sign-in with GitLab.`,
         });
       },
-      onError: (error) => {
-        if (
-          error instanceof ApiError &&
-          (error.status === 400 || error.code === 'username_taken')
-        ) {
-          setErrors({ [fieldOf(error.message)]: error.message });
-        } else {
-          setFailure(describeError(error));
-        }
-      },
+      onError: (error) =>
+        showRefusal(
+          error,
+          source === 'local' ? ['username', 'name', 'email'] : ['username'],
+          setErrors,
+          setFailure,
+        ),
     });
   }
 
@@ -245,7 +267,7 @@ export function AddPersonDialog({
           />
           <p id={`${ids}-username-hint`} className="text-caption text-text-muted">
             {source === 'gitlab'
-              ? 'As in their GitLab profile address. The first person to sign in with GitLab under this username gets the account, so check the spelling.'
+              ? 'Use the username they have in GitLab now: whoever first signs in with this username gets the account. Add people shortly before they sign in.'
               : 'Used to sign in, exactly as written.'}
           </p>
           {errors.username ? (
@@ -374,8 +396,8 @@ export function TemporaryPasswordDialog({
         </div>
         <p>
           {reset
-            ? `${username} was signed out everywhere and must change it at the next sign-in.`
-            : `${username} must change it at the first sign-in, and then set up two-factor sign-in.`}
+            ? `${username} was signed out everywhere and must choose a new password at the next sign-in.`
+            : `At the first sign-in, ${username} sets up two-factor sign-in and then chooses a new password.`}
         </p>
       </div>
     </Dialog>
@@ -405,13 +427,7 @@ export function EditProfileDialog({ user, onClose }: { user: User; onClose: () =
           });
           onClose();
         },
-        onError: (error) => {
-          if (error instanceof ApiError && error.status === 400) {
-            setErrors({ [fieldOf(error.message)]: error.message });
-          } else {
-            setFailure(describeError(error));
-          }
-        },
+        onError: (error) => showRefusal(error, ['name', 'email'], setErrors, setFailure),
       },
     );
   }

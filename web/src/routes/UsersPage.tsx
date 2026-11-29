@@ -79,7 +79,16 @@ type Confirm = 'disable' | 'delete' | 'mfa' | 'password' | 'edit' | null;
 
 const iconProps = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
-function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
+function UserRow({
+  user,
+  isSelf,
+  onIssued,
+}: {
+  user: User;
+  isSelf: boolean;
+  /** Receives a new temporary password, which the page shows until Done. */
+  onIssued: (issued: UserWithPassword) => void;
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const role = useUpdateUserRole();
@@ -88,7 +97,6 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
   const resetMfa = useResetUserMfa();
   const resetPassword = useResetUserPassword();
   const [confirm, setConfirm] = useState<Confirm>(null);
-  const [issued, setIssued] = useState<UserWithPassword | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const disabled = user.disabled_at !== null;
   const local = user.source === 'local';
@@ -181,7 +189,10 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
     resetPassword.mutate(user.id, {
       onSuccess: (result) => {
         setConfirm(null);
-        setIssued(result);
+        // The page holds the password, so a reload of the list, or its
+        // failure, cannot take it away; the mutation forgets it.
+        onIssued(result);
+        resetPassword.reset();
       },
       onError: (error) => {
         setConfirm(null);
@@ -371,14 +382,6 @@ function UserRow({ user, isSelf }: { user: User; isSelf: boolean }) {
             </p>
           </ConfirmDialog>
         ) : null}
-        {issued ? (
-          <TemporaryPasswordDialog
-            username={issued.user.username}
-            password={issued.temporary_password ?? ''}
-            reset
-            onDone={() => setIssued(null)}
-          />
-        ) : null}
         {confirm === 'edit' ? (
           <EditProfileDialog user={user} onClose={() => setConfirm(null)} />
         ) : null}
@@ -433,7 +436,7 @@ const facetTest: Record<Facet, (user: User) => boolean> = {
   disabled: (u) => u.disabled_at !== null,
 };
 
-function UsersTable() {
+function UsersTable({ onIssued }: { onIssued: (issued: UserWithPassword) => void }) {
   const users = useUsers();
   const me = useMe();
   const [facets, setFacets] = useState<string[]>([]);
@@ -521,7 +524,12 @@ function UsersTable() {
             }
           >
             {shown.map((user) => (
-              <UserRow key={user.id} user={user} isSelf={me.data?.id === user.id} />
+              <UserRow
+                key={user.id}
+                user={user}
+                isSelf={me.data?.id === user.id}
+                onIssued={onIssued}
+              />
             ))}
           </FlatTable>
         )}
@@ -546,6 +554,7 @@ export function UsersPage() {
   const isAdmin = me.data?.role === 'admin';
   const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState<UserWithPassword | null>(null);
+  const [issued, setIssued] = useState<UserWithPassword | null>(null);
   return (
     <>
       <PageHeader
@@ -565,7 +574,7 @@ export function UsersPage() {
         }
       />
       {isAdmin ? (
-        <UsersTable />
+        <UsersTable onIssued={setIssued} />
       ) : (
         <ForbiddenState title="You need the admin role to see this page." />
       )}
@@ -582,6 +591,14 @@ export function UsersPage() {
               description: `${created.user.username} can sign in with the temporary password.`,
             });
           }}
+        />
+      ) : null}
+      {issued ? (
+        <TemporaryPasswordDialog
+          username={issued.user.username}
+          password={issued.temporary_password ?? ''}
+          reset
+          onDone={() => setIssued(null)}
         />
       ) : null}
     </>

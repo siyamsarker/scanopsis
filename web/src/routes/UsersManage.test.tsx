@@ -111,11 +111,17 @@ describe('adding people', () => {
     });
     expect(within(shown).getByText(temporary)).toBeInTheDocument();
     expect(within(shown).getByText(/It is not shown again/)).toBeInTheDocument();
-    expect(within(shown).getByText(/must change it at the first sign-in/)).toBeInTheDocument();
+    // The steps in the order the sign-in asks for them.
+    expect(
+      within(shown).getByText(
+        'At the first sign-in, alice sets up two-factor sign-in and then chooses a new password.',
+      ),
+    ).toBeInTheDocument();
     expect(within(shown).getByRole('button', { name: 'Copy password' })).toBeInTheDocument();
     // It does not close by accident: no corner button, and Escape is ignored.
     expect(within(shown).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
     fireEvent.keyDown(shown, { key: 'Escape' });
+    fireEvent.pointerDown(document.body);
     expect(
       screen.getByRole('dialog', { name: 'Temporary password for alice' }),
     ).toBeInTheDocument();
@@ -178,6 +184,81 @@ describe('adding people', () => {
   });
 });
 
+describe('refusals in the add dialog', () => {
+  it('puts a taken name on the username, whatever the name says', async () => {
+    mockFetch(
+      api('https://gitlab.example.com', (call) =>
+        call.method === 'POST'
+          ? apiError(
+              409,
+              'username_taken',
+              'A GitLab user named "e-mail-bot" was already added or has signed in.',
+            )
+          : undefined,
+      ),
+    );
+    renderApp('/admin/users');
+    const dialog = await openAdd();
+    const gitlab = within(dialog).getByRole('radio', { name: /GitLab user/ });
+    await waitFor(() => expect(gitlab).toBeEnabled());
+    fireEvent.click(gitlab);
+    const username = within(dialog).getByRole('textbox', { name: 'GitLab username' });
+    fireEvent.change(username, { target: { value: 'e-mail-bot' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add person' }));
+    expect(
+      await within(dialog).findByText(
+        'A GitLab user named "e-mail-bot" was already added or has signed in.',
+      ),
+    ).toBeInTheDocument();
+    expect(username).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('shows a refusal about a field that is not shown in the general area', async () => {
+    mockFetch(
+      api('https://gitlab.example.com', (call) =>
+        call.method === 'POST'
+          ? apiError(
+              400,
+              'invalid_request',
+              'GitLab provides the name and e-mail address of a GitLab user. Leave them out.',
+            )
+          : undefined,
+      ),
+    );
+    renderApp('/admin/users');
+    const dialog = await openAdd();
+    const gitlab = within(dialog).getByRole('radio', { name: /GitLab user/ });
+    await waitFor(() => expect(gitlab).toBeEnabled());
+    fireEvent.click(gitlab);
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'GitLab username' }), {
+      target: { value: 'bob' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add person' }));
+    expect(
+      await within(dialog).findByText(
+        'GitLab provides the name and e-mail address of a GitLab user. Leave them out.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: 'GitLab username' })).not.toHaveAttribute(
+      'aria-invalid',
+    );
+  });
+
+  it('tells to use the GitLab username the person has now', async () => {
+    mockFetch(api('https://gitlab.example.com'));
+    renderApp('/admin/users');
+    const dialog = await openAdd();
+    const gitlab = within(dialog).getByRole('radio', { name: /GitLab user/ });
+    await waitFor(() => expect(gitlab).toBeEnabled());
+    fireEvent.click(gitlab);
+    expect(
+      within(dialog).getByRole('textbox', { name: 'GitLab username' }),
+    ).toHaveAccessibleDescription(
+      /Use the username they have in GitLab now: whoever first signs in with this username gets the account\./,
+    );
+  });
+});
+
 describe('managing a local account', () => {
   it('offers the password and the name only where they apply', async () => {
     mockFetch(api(''));
@@ -216,6 +297,39 @@ describe('managing a local account', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Reset password' }));
     const shown = await screen.findByRole('dialog', { name: 'Temporary password for grace' });
     expect(within(shown).getByText(temporary)).toBeInTheDocument();
+    fireEvent.click(within(shown).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByText(temporary)).not.toBeInTheDocument());
+  });
+
+  it('keeps the new password on screen when the list cannot be reloaded', async () => {
+    let reset = false;
+    mockFetch(
+      api('', (call) => {
+        if (call.method === 'POST' && call.path === '/api/v1/users/2/password') {
+          reset = true;
+          return json(200, { user: grace, temporary_password: temporary });
+        }
+        if (reset && call.path.startsWith('/api/v1/users?'))
+          return apiError(503, 'busy', 'The server is busy. Try again in a moment.');
+        return undefined;
+      }),
+    );
+    renderApp('/admin/users');
+    await screen.findByRole('table', { name: 'Users' });
+    const menu = await openMenu('Actions for grace');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Reset password' }));
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Reset the password of Grace?',
+    });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Reset password' }));
+    const shown = await screen.findByRole('dialog', { name: 'Temporary password for grace' });
+    expect(await screen.findByText('Users could not be loaded')).toBeInTheDocument();
+    expect(within(shown).getByText(temporary)).toBeInTheDocument();
+    expect(
+      within(shown).getByText(
+        'grace was signed out everywhere and must choose a new password at the next sign-in.',
+      ),
+    ).toBeInTheDocument();
     fireEvent.click(within(shown).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByText(temporary)).not.toBeInTheDocument());
   });

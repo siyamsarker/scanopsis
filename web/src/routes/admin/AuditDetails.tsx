@@ -102,6 +102,11 @@ export function describeEvent(action: string, d: Detail): Described {
     d.bound === true ? (
       <> for the first time, and was tied to the account an administrator added</>
     ) : null;
+  // The first GitLab sign-in of a person whom GitLab sign-up let in.
+  const created =
+    d.created === true ? (
+      <> for the first time, and got a Viewer account through GitLab sign-up</>
+    ) : null;
   const reason = str(d.reason) ? <span className="text-text-muted">, {str(d.reason)}</span> : null;
   switch (action) {
     case 'login.succeeded':
@@ -112,9 +117,10 @@ export function describeEvent(action: string, d: Detail): Described {
           <>
             signed in {how}
             {bound}
+            {created}
           </>
         ),
-        used: ['method', 'username', 'bound'],
+        used: ['method', 'username', 'bound', 'created'],
       };
     case 'login.failed':
       return {

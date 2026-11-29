@@ -433,6 +433,10 @@ describe('audit wording', () => {
       'signed in with GitLab for the first time, and was tied to the account an administrator added',
     );
     expect(describeEvent('login.succeeded', { bound: true }).used).toContain('bound');
+    expect(sentence('login.succeeded', { method: 'gitlab', created: true })).toBe(
+      'signed in with GitLab for the first time, and got a Viewer account through GitLab sign-up',
+    );
+    expect(describeEvent('login.succeeded', { created: true }).used).toContain('created');
     // A waiting GitLab user removed by the server, with the reason.
     expect(
       sentence('user.deleted', {
