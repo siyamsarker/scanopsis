@@ -115,6 +115,7 @@ var wantSwitchEvent = map[string]any{
 	"actor":   "system",
 	"keys":    []any{switchKey},
 	"changes": []any{map[string]any{"key": switchKey, "from": false, "to": true}},
+	"reason":  "kept on at the upgrade: GitLab sign-in was already set up",
 }
 
 // at14 returns a database at schema 14, the schema of 0.4.x, and a goose
@@ -145,8 +146,9 @@ func execAll(t *testing.T, pool *pgxpool.Pool, stmts []string) {
 
 // TestMigration00015KeepsGitLabSignInOn upgrades a 0.4.x database whose
 // GitLab sign-in is set up, from the Settings page or from environment
-// seeds: the switch is saved on, as a server-written row, the change is in
-// the audit log, and GitLab sign-in works. Down removes the row again.
+// seeds: the switch is saved on, as a row the Settings page shows as saved
+// there by system, the change is in the audit log with its reason, and
+// GitLab sign-in works. Down removes the row again.
 func TestMigration00015KeepsGitLabSignInOn(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{"ui", "env"} {
@@ -159,7 +161,7 @@ func TestMigration00015KeepsGitLabSignInOn(t *testing.T) {
 				t.Fatalf("up: %v", err)
 			}
 			row, events := switchState(t, pool)
-			if row == nil || *row != (switchRow{"true", "env", "system"}) {
+			if row == nil || *row != (switchRow{"true", "ui", "system"}) {
 				t.Fatalf("switch row = %+v", row)
 			}
 			if len(events) != 1 || !reflect.DeepEqual(events[0], wantSwitchEvent) {
@@ -212,6 +214,9 @@ func TestMigration00015LeavesOthersOff(t *testing.T) {
 		{"switch saved off", full, []string{
 			`INSERT INTO settings (key, value, source, updated_by) VALUES ('auth.gitlab_login_enabled', 'false', 'ui', 'local:root')`},
 			&switchRow{"false", "ui", "local:root"}},
+		{"switch seeded on", full, []string{
+			`INSERT INTO settings (key, value, source, updated_by) VALUES ('auth.gitlab_login_enabled', 'true', 'env', 'system')`},
+			&switchRow{"true", "env", "system"}},
 		{"switch saved on", full, []string{
 			`INSERT INTO settings (key, value, source, updated_by) VALUES ('auth.gitlab_login_enabled', 'true', 'ui', 'local:root')`},
 			&switchRow{"true", "ui", "local:root"}},
@@ -263,7 +268,7 @@ func TestReplay00015(t *testing.T) {
 		return store.RecordGooseVersions(ctx, tx, store.LatestVersion())
 	})
 	row, events := switchState(t, pool)
-	if row == nil || *row != (switchRow{"true", "env", "system"}) || len(events) != 1 || !reflect.DeepEqual(events[0], wantSwitchEvent) {
+	if row == nil || *row != (switchRow{"true", "ui", "system"}) || len(events) != 1 || !reflect.DeepEqual(events[0], wantSwitchEvent) {
 		t.Fatalf("switch row = %+v, audit events %v", row, events)
 	}
 	gooseAppliesNothing(t, pool)
