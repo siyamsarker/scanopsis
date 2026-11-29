@@ -185,7 +185,7 @@ export function AddPersonDialog({
               setSource(value);
               setErrors({});
             }}
-            className="mt-1 size-4 shrink-0"
+            className="mt-1 size-4 shrink-0 accent-(--brand)"
           />
           <span className="min-w-0">
             <span className="block text-body-s font-medium text-text">{title}</span>
