@@ -108,6 +108,11 @@ variable apply.
 
 ## Step 4. Check that it works
 
+Scanopsis lets in only the GitLab users an administrator added, unless GitLab
+sign-up is on (see [who gets an account](#who-gets-an-account)). Add yourself
+first: open **Users**, select **Add person**, choose **GitLab user**, type your
+GitLab username and select **Add person**.
+
 1. Ask Scanopsis which sign-in methods it offers:
 
    ```sh
@@ -131,16 +136,68 @@ variable apply.
    code and save your recovery codes, as in the [getting started
    guide](../getting-started.md).
 
-You reach the home page. On the **Users** page, an administrator now sees your
-account with the sign-in method **GitLab** and the role **Viewer**.
+You reach the home page. On the **Users** page, your account now has the
+sign-in method **GitLab**, the role you chose and the time of your sign-in,
+instead of "Waiting for first sign-in".
 
 If something fails, see [Troubleshooting](#troubleshooting).
 
+## Who gets an account
+
+At the first sign-in with GitLab, after the [group check](#choose-who-may-sign-in),
+Scanopsis looks for the person's account in this order:
+
+1. **Added by an administrator.** On the **Users** page, **Add person** with
+   **GitLab user** adds someone by GitLab username, with a role (Viewer unless
+   you choose Admin). Until the first sign-in the row says "Waiting for first
+   sign-in". The first GitLab user who signs in with that username, in any
+   letter case, through the GitLab URL saved when you added them, gets this
+   account and its role. From then on the account belongs to that GitLab user
+   for good, whatever username they use later.
+2. **GitLab sign-up.** Anyone else gets an account with the role **Viewer**,
+   but only while **GitLab sign-up** is on.
+3. **Refused.** Otherwise the sign-in page says "Your GitLab account has not
+   been added to Scanopsis. Ask an administrator to add you." The audit log
+   records a failed sign-in with the reason `not_added`, and no account is
+   created.
+
+Every account is tied to the numeric GitLab user ID and to your GitLab URL.
+The username, the name and the e-mail address come from GitLab at every
+sign-in.
+
+Because the first person to sign in with the username gets the account,
+check the spelling before you add someone, and add GitLab usernames only: a
+mistyped name could belong to someone else on your GitLab. Remove an entry
+that is still waiting with **Delete user** if it is wrong. Scanopsis refuses
+to add a username that a GitLab user of the same GitLab URL already has in
+Scanopsis, waiting or signed in. If someone who already has an account renames
+themselves in GitLab to a username an administrator added, they keep their
+account and its role at the next sign-in, and Scanopsis removes the added
+entry; the audit log records that as deleted by Scanopsis, with the reason.
+
+An entry that is still waiting can be made admin or viewer, disabled, enabled
+and deleted. It has no two-factor setup yet. If you later change the GitLab
+URL, waiting entries no longer match anyone: add those people again.
+
+### GitLab sign-up
+
+The switch **GitLab sign-up** (`auth.gitlab_signup_enabled`) in **Settings**,
+section **Sign-in**, decides whether GitLab users who were not added get a
+Viewer account at the first sign-in. It is off on a new installation. You can
+also seed it with `SCANOPSIS_GITLAB_SIGNUP_ENABLED=true` while it has no saved
+value.
+
+Before this switch existed, every GitLab user who could sign in got a Viewer
+account. Installations upgraded from an earlier version that had GitLab
+sign-in set up keep that: the upgrade saves the switch on, and the Settings
+page shows it as saved by Scanopsis (The server itself). Turn it off to let in
+only the people you add. A change applies to the next sign-in, without a
+restart, and does not touch accounts that already exist. Local accounts never
+sign themselves up: an administrator creates them on the **Users** page or with
+[`create-user`](../operations.md#create-a-local-account).
+
 ## What happens at sign-in
 
-- The first time someone signs in with GitLab, Scanopsis creates an account with
-  the role **Viewer**. The account is tied to the numeric GitLab user ID and to
-  your GitLab URL. The user name comes from GitLab.
 - Every user enrols two-factor authentication in Scanopsis, GitLab users too.
   Scanopsis does not rely on the two-factor authentication of GitLab. Until a
   user finishes the enrolment, the application answers "Set up two-factor
@@ -248,6 +305,7 @@ A line looks like this:
 | `group_not_allowed` | Your GitLab account is not in a group that may use Scanopsis. Ask an administrator to add your group. | The user is in none of the allowed groups. | Check in GitLab that the user is a member of a listed group, directly or through a parent group. Check that the entry is the full path, with the same upper and lower case. Then ask the user to sign in again. |
 | `account_disabled` | Your account is disabled. Ask an administrator to enable it. | An administrator disabled the account in Scanopsis. | Select **Enable user** in the user's actions menu on the **Users** page, if they should have access. |
 | `login_expired` | The sign-in took too long or was started in another tab. Try again. | The browser did not send back the sign-in cookie, more than 10 minutes passed, or the user started a second sign-in in another tab. | Start again from the Scanopsis sign-in page. Open Scanopsis with exactly the host name in `SCANOPSIS_PUBLIC_URL`: another name, such as an IP address or a short name, loses the cookie. Check that the reverse proxy passes `Set-Cookie` headers. |
+| `not_added` | Your GitLab account has not been added to Scanopsis. Ask an administrator to add you. | No administrator added this GitLab user, and **GitLab sign-up** is off. An entry added for another spelling, or through another GitLab URL, does not match. | Add the user on the **Users** page by the GitLab username they sign in with, or turn **GitLab sign-up** on, see [who gets an account](#who-gets-an-account). Then ask them to sign in again. |
 | `not_enabled` | GitLab sign-in is turned off. Use a local account instead. | GitLab sign-in is off or not fully set up, for example because an administrator turned **GitLab accounts** off during the sign-in. | Sign in with a local account, or turn GitLab sign-in on, see [Step 3](#step-3-turn-gitlab-sign-in-on). |
 | `login_failed` | Sign-in with GitLab failed. Try again, and contact an administrator if it keeps failing. | Any other failure, for example a wrong application secret, GitLab unreachable during the exchange, an untrusted certificate or a wrong clock. | Read the `error` field of the log line and find it in the next table. |
 

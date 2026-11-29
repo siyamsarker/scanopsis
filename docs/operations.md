@@ -133,12 +133,13 @@ Add the `detail` column to see what changed. It never holds a secret.
 
 ## Administration commands
 
-Six commands run inside the container and work on the database directly. Use
+Seven commands run inside the container and work on the database directly. Use
 them when the web interface cannot help, for example when the only
 administrator lost a password or a phone.
 
 | Command | What it does |
 |---|---|
+| `create-user <username>` | Creates a local account with a temporary password. |
 | `reset-password <username>` | Gives a local account a new temporary password. |
 | `reset-2fa <account>` | Removes the two-factor setup of an account. |
 | `disable-user <account>` | Refuses every sign-in of an account and ends its sessions. |
@@ -157,7 +158,7 @@ Write an `<account>` in one of these ways. The prefix is required.
 | Form | Which account |
 |---|---|
 | `local:<username>` | The local account with that name. |
-| `gitlab:<username>` | The GitLab account with that name. If users of two GitLab instances share the name, the command changes nothing and lists them, each as `gitlab-id:<n>`. |
+| `gitlab:<username>` | The GitLab account with that name, also one an administrator added that has not signed in yet. If users of two GitLab instances share the name, the command changes nothing and lists them, each as `gitlab-id:<n>`, or as `id:<n>` for one that has not signed in yet. |
 | `gitlab-id:<n>` | The GitLab account with GitLab user ID `n` (shown on the user's GitLab profile). |
 | `id:<n>` | The account with Scanopsis user ID `n`, as in `GET /api/v1/users`. |
 
@@ -167,10 +168,44 @@ success, 1 on failure, 2 on a usage error. Every command is recorded in the
 audit log with the actor `cli`. Built-in help:
 `docker compose exec scanopsis /scanopsis admin -h`.
 
+### Create a local account
+
+Administrators usually add people on the **Users** page with **Add person**,
+see [the user guide](user-guide.md#what-admins-also-see). From the command
+line:
+
+```sh
+docker compose exec scanopsis /scanopsis admin create-user --role admin --name "Bob Example" --email bob@example.com bob
+```
+
+```text
+The local account "bob" was created as an administrator. Its temporary password is:
+
+Kx7mPq2RtW9vZb3NcH4s
+
+It is shown only now and is not stored anywhere. The password must be changed, and two-factor authentication set up, at the first sign-in.
+```
+
+Without `--role admin` the account is a viewer. `--name` and `--email` are
+optional; you can also write `--role=admin`. The username follows the rules of
+the setup page: 1 to 200 bytes, no control characters, and not taken by
+another local account (letter case counts, as at sign-in). An e-mail address
+is empty or has one `@` with text on both sides and no spaces; Scanopsis does
+not send mail to it. The audit log records `user.created` with the actor
+`cli`, never the password.
+
+Give the temporary password to the person over a safe channel. At the first
+sign-in they set up two-factor sign-in and then choose their own password.
+GitLab users are added on the **Users** page only, see [who gets an
+account](integrations/gitlab-sso.md#who-gets-an-account).
+
 ### Reset a password
 
 Use this when a local user forgot the password. GitLab users change theirs in
-GitLab.
+GitLab. An administrator who can sign in can do the same with **Reset
+password** in the user's actions menu (**⋯**) on the **Users** page; the page
+shows the temporary password once. Your own password is reset by another
+administrator, or with this command.
 
 ```sh
 docker compose exec scanopsis /scanopsis admin reset-password root
@@ -217,7 +252,7 @@ leaves. Delete an account you no longer want on the **Users** page.
 
 | | Disable | Delete |
 |---|---|---|
-| Sign-in | Refused, with password and with GitLab, until enabled again. | A local account is gone. A GitLab user who signs in again (and passes the group check) comes back as a new viewer. |
+| Sign-in | Refused, with password and with GitLab, until enabled again. | A local account is gone. A GitLab user who signs in again (and passes the group check) comes back as a new viewer while GitLab sign-up is on, and is refused otherwise. |
 | Sessions | End at once. | End with the account. |
 | Role and two-factor setup | Kept, and back in effect after enabling. | Removed. |
 | Audit log | `user.disabled`, `user.enabled` | `user.deleted`. Older events keep the name. |
@@ -266,7 +301,9 @@ The message starts with `scanopsis admin:`.
 | Message | What to do |
 |---|---|
 | `there is no local account named "alice"` | Check the spelling. A user who signs in with GitLab has no password in Scanopsis. |
-| `there is no gitlab account named "alice"` | A GitLab account exists only after its owner signed in once. Check the prefix. |
+| `there is no gitlab account named "alice"` | A GitLab account exists once an administrator added it on the **Users** page or its owner signed in. Check the spelling and the prefix. |
+| `there is already a local account named "alice"` | `create-user` refuses a name a local account has. Choose another name, or use the existing account. |
+| `unknown flag "--force" for create-user; it accepts --role, --name and --email.` | `create-user` takes only these flags, each once. |
 | `the account must be written local:<username>, gitlab:<username>, gitlab-id:<n> or id:<n>.` | You wrote only the name, such as `root`. Add the prefix. |
 | `gitlab:alice matches 2 accounts; name one of them:` and a list | Users of two GitLab instances are called `alice`. Run the command again with the right `gitlab-id:<n>` from the list. |
 | `local:root is the last enabled administrator; enable or promote another administrator first` | The change would leave nobody to run Scanopsis. Enable or promote another administrator first. |
@@ -284,7 +321,7 @@ Find your situation:
 |---|---|
 | A user lost the phone but has a recovery code | On **Enter your code**, select **Use a recovery code** and enter one. Each code works once. Nothing needs resetting. |
 | A user lost the phone and has no recovery code | An administrator selects **Reset two-factor** in the user's actions menu on the **Users** page. If no administrator can sign in, run [`reset-2fa`](#reset-two-factor-authentication). |
-| A local user forgot the password | Run [`reset-password`](#reset-a-password). If the phone is gone too, also run `reset-2fa`. |
+| A local user forgot the password | An administrator selects **Reset password** in the user's actions menu on the **Users** page, or runs [`reset-password`](#reset-a-password). If the phone is gone too, also reset two-factor. |
 | The only administrator lost both password and phone | Run `reset-password root` and `reset-2fa local:root` (with the real name). Sign in with the temporary password, enrol again, set a new password. |
 | A user sees "Your account is disabled" | Select **Enable user** in the user's actions menu on the **Users** page, or run `enable-user`. |
 | A GitLab user cannot sign in | See [troubleshooting](troubleshooting.md#gitlab-sign-in). Local accounts can still sign in while GitLab is down. |
@@ -436,12 +473,16 @@ so you can remove the line from `.env` again.
 Scanopsis knows a GitLab user by the GitLab instance (the GitLab URL at
 sign-in) together with the user ID there. The same ID on another instance is
 another person. So after you change the GitLab URL setting, every GitLab user
-starts over as a new viewer, and the old accounts stay on the **Users** page.
-Delete them when you no longer need them.
+starts over as a new viewer while GitLab sign-up is on, or is refused until an
+administrator adds them again, and the old accounts stay on the **Users**
+page. Delete them when you no longer need them. GitLab users an administrator
+added who have not signed in yet belong to the GitLab URL saved when they were
+added, and stop matching too.
 
 If the same GitLab only moved to a new address, you can keep the accounts:
 move them to the new URL in the database before anyone signs in through it.
-Write both URLs exactly as the Settings page shows them (example):
+The same statement moves the added users who have not signed in yet. Write
+both URLs exactly as the Settings page shows them (example):
 
 ```sh
 docker compose exec db psql -U scanopsis -d scanopsis -c \

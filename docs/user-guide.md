@@ -27,12 +27,16 @@ The sign-in page offers **Sign in with GitLab**, a form for a local account
 (**Username**, **Password**, **Sign in**), or both. Your administrator decides
 which ones are there.
 
-- **GitLab.** You sign in on your GitLab and come back. The first time, you
-  get an account with the role **Viewer**. If the administrator limited
-  sign-in to some GitLab groups, you must be a member of one of them.
-- **Local account.** The first administrator gets one when Scanopsis is set
-  up. Scanopsis has no page to create more local accounts, so everyone else
-  signs in with GitLab.
+- **GitLab.** You sign in on your GitLab and come back. An administrator adds
+  you first on the **Users** page by your GitLab username, and chooses your
+  role. If the administrator turned on **GitLab sign-up**, you can sign in
+  without being added, and get the role **Viewer**. Otherwise the sign-in page
+  says "Your GitLab account has not been added to Scanopsis. Ask an
+  administrator to add you." If the administrator limited sign-in to some
+  GitLab groups, you must also be a member of one of them.
+- **Local account.** An administrator creates it on the **Users** page and
+  gives you a temporary password. The first administrator gets one when
+  Scanopsis is set up.
 
 ### Two-factor sign-in
 
@@ -58,10 +62,10 @@ After ten wrong codes in a row, Scanopsis signs you out everywhere and says
 authentication." Even the right code is refused until an administrator resets
 your two-factor setup; you then set it up again at the next sign-in.
 
-If whoever runs the server gave you a temporary password with the
-[`reset-password` command](operations.md#reset-a-password), Scanopsis asks you
-to **Choose a new password** right after the code. The new password needs at
-least 12 characters and must not be your user name.
+If you signed in with a temporary password, for a new local account or after
+an administrator reset your password, Scanopsis asks you to **Choose a new
+password** right after the two-factor step. The new password needs at least
+12 characters and must not be your user name.
 
 ## Find your way around
 
@@ -435,8 +439,8 @@ The account page cannot change your password or your two-factor setup:
 - **Lost phone, no recovery code left, or new recovery codes wanted:** ask an
   admin to reset your two-factor setup. You set it up again at the next
   sign-in and get 10 new codes.
-- **Forgotten local password:** whoever runs the server gives you a
-  temporary password with the
+- **Forgotten local password:** an admin gives you a temporary password with
+  **Reset password** on the **Users** page, or whoever runs the server with the
   [`reset-password` command](operations.md#reset-a-password). You replace it
   at the next sign-in.
 
@@ -459,7 +463,7 @@ tour; the linked guides give the steps.
   its scan; the pipeline does not fail. See
   [choose the dashboard branch](operations.md#choose-the-dashboard-branch-of-a-service)
   and [link projects to services](integrations/sonarqube.md#step-4-link-projects-to-services).
-- **Users**: everyone who has signed in, with the sign-in method, the role,
+- **Users**: everyone who may sign in, with the sign-in method, the role,
   whether two-factor is on and the last sign-in. Change a role in the **Role**
   menu, or with **Make admin** or **Make viewer** in the actions menu (**⋯**),
   which is the way on a narrow screen, where the **Role** column is hidden.
@@ -469,6 +473,23 @@ tour; the linked guides give the steps.
   for example the last local admin while GitLab sign-in is off. See
   [disable, enable or delete a user](operations.md#disable-enable-or-delete-a-user)
   and [recovering access](operations.md#recovering-access-when-locked-out).
+  - **Add person** adds someone. Choose **Local account** or **GitLab user**
+    (only once a GitLab URL is saved in Settings), type the username and choose
+    the role: **Viewer** unless you pick **Admin**. A local account can also
+    get a name and an e-mail address.
+  - A new local account gets a temporary password, shown once, with **Copy
+    password**. Give it to the person over a safe channel and select **Done**;
+    the dialog closes only that way. At the first sign-in they set up
+    two-factor sign-in and choose their own password.
+  - A GitLab user is added by GitLab username and says **Waiting for first
+    sign-in**, with **Not signed in yet** as the last sign-in. The first person
+    to sign in with GitLab under that username, in any letter case, gets the
+    account and its role for good, so check the spelling. See [who gets an
+    account](integrations/gitlab-sso.md#who-gets-an-account).
+  - For a local account, the actions menu also has **Edit name and e-mail**
+    and, for anyone but you, **Reset password**: after you confirm, the
+    person is signed out everywhere and you see a new temporary password once.
+    Their two-factor setup stays.
 - **Integrations**: whether Trivy uploads and SonarQube analyses arrive, the
   uploads per day, the refused uploads with the reason, and the recent
   SonarQube deliveries. See [the GitLab CI guide](integrations/gitlab-ci.md)
@@ -481,7 +502,8 @@ tour; the linked guides give the steps.
   retention. Changes apply when you save, without a restart. See the
   [configuration reference](configuration.md). In **Sign-in**, the switches
   **Local accounts** and **GitLab accounts** turn each way of signing in on or
-  off. One of them always stays on, and Scanopsis refuses a change, here or
+  off, and **GitLab sign-up** decides whether GitLab users nobody added get a
+  Viewer account at the first sign-in. One of them always stays on, and Scanopsis refuses a change, here or
   on the **Users** page, after which no enabled admin could sign in. These
   checks do not look at allowed groups or two-factor sign-in. People already
   signed in stay signed in until their session ends.
