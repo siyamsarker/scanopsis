@@ -262,7 +262,7 @@ The message starts with `scanopsis admin:`.
 | `gitlab:alice matches 2 accounts; name one of them:` and a list | Users of two GitLab instances are called `alice`. Run the command again with the right `gitlab-id:<n>` from the list. |
 | `local:root is the last enabled administrator; enable or promote another administrator first` | The change would leave nobody to run Scanopsis. Enable or promote another administrator first. |
 | `no administrator could sign in afterwards: local:root is the last administrator who can sign in with a sign-in method that is on; make another account that can sign in an administrator first` | The other administrators sign in with a method that is off, such as GitLab while GitLab sign-in is off. Make another account that can sign in an administrator first, or turn the other sign-in method on. |
-| `SCANOPSIS_GITLAB_LOGIN_ENABLED must be true or false, got "..."` | `disable-user` or `delete-user` could not tell whether GitLab sign-in is on. Fix the variable, as the server needs it too. |
+| `disable-user: SCANOPSIS_LOCAL_LOGIN_ENABLED must be true or false, got "..."` (or `delete-user:`, or `SCANOPSIS_GITLAB_LOGIN_ENABLED`) | `disable-user` and `delete-user` read the sign-in variables as the server does and could not tell whether local or GitLab sign-in is on. Any other setting variable the server refuses stops them the same way, with the server's message. Fix the variable, as the server needs it too. |
 | `the database has no schema yet: run the server once first so it can create it.` | Start the server once with `docker compose up -d`. |
 | `SCANOPSIS_DATABASE_URL (or SCANOPSIS_DATABASE_URL_FILE) is not set` | You ran the command outside the container. Use `docker compose exec scanopsis`. |
 

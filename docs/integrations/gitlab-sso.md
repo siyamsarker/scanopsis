@@ -88,7 +88,8 @@ GitLab sign-in stays off until an administrator switches it on, also when the
 GitLab URL, the Application ID and the secret are set. Installations upgraded
 from an earlier version that already had GitLab sign-in set up keep it on, and
 so does a restored backup of an earlier version that had it set up. There the
-upgrade saved the switch, and the page shows it as saved by system.
+upgrade saved the switch, and the page shows it as saved by Scanopsis (The
+server itself).
 
 1. In **Settings**, section **Sign-in**, turn **GitLab accounts**
    (`auth.gitlab_login_enabled`) on.
