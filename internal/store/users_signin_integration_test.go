@@ -44,7 +44,7 @@ var userChanges = map[string]userChange{
 		return err
 	},
 	"demote": func(ctx context.Context, pool *pgxpool.Pool, id int64, m store.SignInCheck) error {
-		_, err := store.SetUserRole(ctx, pool, id, store.RoleViewer, m)
+		_, err := store.UpdateUser(ctx, pool, id, roleChange(store.RoleViewer), m)
 		return err
 	},
 	"delete": func(ctx context.Context, pool *pgxpool.Pool, id int64, m store.SignInCheck) error {
@@ -112,10 +112,10 @@ func TestEnablingAndPromotingAreNeverRefused(t *testing.T) {
 		return store.SignInMethods{}, errors.New("must not be asked")
 	}
 	for _, m := range []store.SignInCheck{store.Methods(store.SignInMethods{}), failing} {
-		if _, err := store.SetUserRole(ctx, pool, vic.ID, store.RoleViewer, m); err != nil {
+		if _, err := store.UpdateUser(ctx, pool, vic.ID, roleChange(store.RoleViewer), m); err != nil {
 			t.Fatalf("demote a disabled admin: %v", err)
 		}
-		if _, err := store.SetUserRole(ctx, pool, vic.ID, store.RoleAdmin, m); err != nil {
+		if _, err := store.UpdateUser(ctx, pool, vic.ID, roleChange(store.RoleAdmin), m); err != nil {
 			t.Fatalf("promote: %v", err)
 		}
 		if _, err := store.SetUserDisabled(ctx, pool, vic.ID, false, m, nil); err != nil {

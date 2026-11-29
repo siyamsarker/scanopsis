@@ -200,14 +200,3 @@ func ResetPassword(ctx context.Context, pool *pgxpool.Pool, id int64, hash strin
 	})
 	return out, err
 }
-
-// SetUserProfile sets the name and e-mail of a local account. GitLab
-// provides those of a GitLab user. It returns ErrNotFound when id is not a
-// local account.
-func SetUserProfile(ctx context.Context, db DBTX, id int64, name, email string) (User, error) {
-	u, err := New(db).SetUserProfile(ctx, SetUserProfileParams{ID: id, Name: name, Email: email})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, ErrNotFound
-	}
-	return u, err
-}

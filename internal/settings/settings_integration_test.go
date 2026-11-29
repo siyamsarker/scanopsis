@@ -27,6 +27,9 @@ import (
 	"github.com/siyamsarker/scanopsis/internal/store/storetest"
 )
 
+// roleChange is a change of the role only.
+func roleChange(role string) store.UserChange { return store.UserChange{Role: &role} }
+
 func TestIntegrationSettingsLifecycle(t *testing.T) {
 	ctx := context.Background()
 	pool := storetest.New(t)
@@ -441,11 +444,11 @@ func TestIntegrationSettingsAndUserChangesRace(t *testing.T) {
 			<-start
 			if round%2 == 0 {
 				demoteErr = e.svc.HoldSignIn(func(m store.SignInMethods) error {
-					_, err := store.SetUserRole(ctx, e.pool, root.ID, store.RoleViewer, store.Methods(m))
+					_, err := store.UpdateUser(ctx, e.pool, root.ID, roleChange(store.RoleViewer), store.Methods(m))
 					return err
 				})
 			} else {
-				_, demoteErr = store.SetUserRole(ctx, e.pool, root.ID, store.RoleViewer, fromRows)
+				_, demoteErr = store.UpdateUser(ctx, e.pool, root.ID, roleChange(store.RoleViewer), fromRows)
 			}
 		}()
 		close(start)

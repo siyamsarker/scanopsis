@@ -18,6 +18,9 @@ import (
 	"github.com/siyamsarker/scanopsis/internal/store/storetest"
 )
 
+// roleChange is a change of the role only.
+func roleChange(role string) store.UserChange { return store.UserChange{Role: &role} }
+
 func count(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
 	t.Helper()
 	var n int
@@ -124,17 +127,17 @@ func TestLastEnabledAdministratorIsKept(t *testing.T) {
 	if _, err := store.SetUserDisabled(ctx, pool, b.ID, true, bothOn, nil); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("disable the last enabled admin: %v", err)
 	}
-	if _, err := store.SetUserRole(ctx, pool, b.ID, store.RoleViewer, bothOn); !errors.Is(err, store.ErrLastAdmin) {
+	if _, err := store.UpdateUser(ctx, pool, b.ID, roleChange(store.RoleViewer), bothOn); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("demote the last enabled admin: %v", err)
 	}
 	if _, err := store.DeleteUser(ctx, pool, b.ID, bothOn, nil); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("delete the last enabled admin: %v", err)
 	}
 	// A disabled administrator can be demoted or deleted.
-	if _, err := store.SetUserRole(ctx, pool, a.ID, store.RoleViewer, bothOn); err != nil {
+	if _, err := store.UpdateUser(ctx, pool, a.ID, roleChange(store.RoleViewer), bothOn); err != nil {
 		t.Fatalf("demote a disabled admin: %v", err)
 	}
-	if _, err := store.SetUserRole(ctx, pool, a.ID, store.RoleAdmin, bothOn); err != nil {
+	if _, err := store.UpdateUser(ctx, pool, a.ID, roleChange(store.RoleAdmin), bothOn); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SetUserDisabled(ctx, pool, a.ID, false, bothOn, nil); err != nil {
@@ -169,7 +172,7 @@ func TestConcurrentDisablingKeepsOneAdministrator(t *testing.T) {
 					if i == 0 {
 						_, errs[i] = store.SetUserDisabled(ctx, pool, id, true, bothOn, nil)
 					} else {
-						_, errs[i] = store.SetUserRole(ctx, pool, id, store.RoleViewer, bothOn)
+						_, errs[i] = store.UpdateUser(ctx, pool, id, roleChange(store.RoleViewer), bothOn)
 					}
 				}
 			}()
@@ -191,7 +194,7 @@ func TestConcurrentDisablingKeepsOneAdministrator(t *testing.T) {
 			t.Fatalf("round %d: %d enabled admins, want 1", round, n)
 		}
 		for _, id := range []int64{a.ID, b.ID} {
-			if _, err := store.SetUserRole(ctx, pool, id, store.RoleAdmin, bothOn); err != nil {
+			if _, err := store.UpdateUser(ctx, pool, id, roleChange(store.RoleAdmin), bothOn); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := store.SetUserDisabled(ctx, pool, id, false, bothOn, nil); err != nil {

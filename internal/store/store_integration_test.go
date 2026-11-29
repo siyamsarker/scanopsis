@@ -506,7 +506,7 @@ func TestSetUserRole(t *testing.T) {
 	}
 
 	// Demoting the only admin fails and leaves the role unchanged.
-	if _, err := store.SetUserRole(ctx, pool, admin.ID, store.RoleViewer, bothOn); !errors.Is(err, store.ErrLastAdmin) {
+	if _, err := store.UpdateUser(ctx, pool, admin.ID, roleChange(store.RoleViewer), bothOn); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("demote last admin: err = %v, want ErrLastAdmin", err)
 	}
 	if got := role(admin.ID); got != "admin" {
@@ -514,7 +514,7 @@ func TestSetUserRole(t *testing.T) {
 	}
 
 	// Promote.
-	u, err := store.SetUserRole(ctx, pool, viewer.ID, store.RoleAdmin, bothOn)
+	u, err := store.UpdateUser(ctx, pool, viewer.ID, roleChange(store.RoleAdmin), bothOn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestSetUserRole(t *testing.T) {
 	}
 
 	// Demote with another admin present.
-	u, err = store.SetUserRole(ctx, pool, admin.ID, store.RoleViewer, bothOn)
+	u, err = store.UpdateUser(ctx, pool, admin.ID, roleChange(store.RoleViewer), bothOn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,30 +538,30 @@ func TestSetUserRole(t *testing.T) {
 	}
 
 	// Now viewer1 is the last admin.
-	if _, err := store.SetUserRole(ctx, pool, viewer.ID, store.RoleViewer, bothOn); !errors.Is(err, store.ErrLastAdmin) {
+	if _, err := store.UpdateUser(ctx, pool, viewer.ID, roleChange(store.RoleViewer), bothOn); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("err = %v, want ErrLastAdmin", err)
 	}
 
 	// Setting the role of the last admin to admin is fine.
-	if _, err := store.SetUserRole(ctx, pool, viewer.ID, store.RoleAdmin, bothOn); err != nil {
+	if _, err := store.UpdateUser(ctx, pool, viewer.ID, roleChange(store.RoleAdmin), bothOn); err != nil {
 		t.Errorf("admin->admin: %v", err)
 	}
 
 	// Demoting a non-admin when only one admin exists is fine.
-	if _, err := store.SetUserRole(ctx, pool, admin.ID, store.RoleViewer, bothOn); err != nil {
+	if _, err := store.UpdateUser(ctx, pool, admin.ID, roleChange(store.RoleViewer), bothOn); err != nil {
 		t.Errorf("viewer->viewer: %v", err)
 	}
 
 	// Unknown id.
-	if _, err := store.SetUserRole(ctx, pool, 987654, store.RoleAdmin, bothOn); !errors.Is(err, store.ErrNotFound) {
+	if _, err := store.UpdateUser(ctx, pool, 987654, roleChange(store.RoleAdmin), bothOn); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("unknown id promote: %v, want ErrNotFound", err)
 	}
-	if _, err := store.SetUserRole(ctx, pool, 987654, store.RoleViewer, bothOn); !errors.Is(err, store.ErrNotFound) {
+	if _, err := store.UpdateUser(ctx, pool, 987654, roleChange(store.RoleViewer), bothOn); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("unknown id demote: %v, want ErrNotFound", err)
 	}
 
 	// Invalid role is rejected by the schema.
-	_, err = store.SetUserRole(ctx, pool, admin.ID, "root", bothOn)
+	_, err = store.UpdateUser(ctx, pool, admin.ID, roleChange("root"), bothOn)
 	assertPgCode(t, err, pgCheck)
 }
 
@@ -583,7 +583,7 @@ func TestSetUserRoleConcurrentDemotion(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				_, errs[i] = store.SetUserRole(ctx, pool, id, store.RoleViewer, bothOn)
+				_, errs[i] = store.UpdateUser(ctx, pool, id, roleChange(store.RoleViewer), bothOn)
 			}()
 		}
 		close(start)
@@ -612,7 +612,7 @@ func TestSetUserRoleConcurrentDemotion(t *testing.T) {
 		}
 		// Re-promote both so the next round starts with two admins.
 		for _, id := range []int64{a.ID, b.ID} {
-			if _, err := store.SetUserRole(ctx, pool, id, store.RoleAdmin, bothOn); err != nil {
+			if _, err := store.UpdateUser(ctx, pool, id, roleChange(store.RoleAdmin), bothOn); err != nil {
 				t.Fatal(err)
 			}
 		}

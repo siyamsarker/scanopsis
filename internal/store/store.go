@@ -188,28 +188,6 @@ func MigrateLogged(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) er
 	return nil
 }
 
-// SetUserRole changes a user's role. Demoting refuses the last enabled
-// administrator, and the last one who can sign in with a method that
-// methods reports as on (see guardLastAdmin); promoting is never refused.
-func SetUserRole(ctx context.Context, pool *pgxpool.Pool, id int64, role string, methods SignInCheck) (User, error) {
-	var out User
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		q := New(tx)
-		if role != RoleAdmin {
-			if err := guardLastAdmin(ctx, q, id, methods, nil); err != nil {
-				return err
-			}
-		}
-		var err error
-		out, err = q.SetUserRole(ctx, SetUserRoleParams{ID: id, Role: role})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		return err
-	})
-	return out, err
-}
-
 // ResetMFA removes a user's TOTP enrolment and recovery codes and ends all
 // of the user's sessions, in one transaction. The user enrols again at the
 // next sign-in. It returns ErrNotFound for an unknown user.

@@ -129,10 +129,10 @@ func TestCountsIgnoreWaitingAdmins(t *testing.T) {
 		t.Fatalf("disable root: %v, want ErrLastAdmin", err)
 	}
 	// Changing the waiting administrator is never refused, and needs no methods.
-	if _, err := store.SetUserRole(ctx, pool, pending.ID, store.RoleViewer, failing); err != nil {
+	if _, err := store.UpdateUser(ctx, pool, pending.ID, roleChange(store.RoleViewer), failing); err != nil {
 		t.Fatalf("demote: %v", err)
 	}
-	if _, err := store.SetUserRole(ctx, pool, pending.ID, store.RoleAdmin, failing); err != nil {
+	if _, err := store.UpdateUser(ctx, pool, pending.ID, roleChange(store.RoleAdmin), failing); err != nil {
 		t.Fatalf("promote: %v", err)
 	}
 	if _, err := store.SetUserDisabled(ctx, pool, pending.ID, true, failing, nil); err != nil {
@@ -370,19 +370,19 @@ func TestCreateLocalUserAndPassword(t *testing.T) {
 	}
 }
 
-// TestSetUserProfile changes the name and e-mail of local accounts only.
-func TestSetUserProfile(t *testing.T) {
+// TestUpdateUserProfile changes the name and e-mail of local accounts only.
+func TestUpdateUserProfile(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	pool := storetest.New(t)
 	q := store.New(pool)
 	root := mustLocal(t, q, "root", store.RoleAdmin)
-	u, err := store.SetUserProfile(ctx, pool, root.ID, "Root User", "root@example.com")
+	u, err := store.UpdateUser(ctx, pool, root.ID, store.UserChange{Profile: &store.Profile{Name: "Root User", Email: "root@example.com"}}, bothOn)
 	if err != nil || u.Name != "Root User" || u.Email != "root@example.com" {
 		t.Fatalf("%+v, %v", u, err)
 	}
 	ada := upsert(t, q, 5, "ada")
-	if _, err := store.SetUserProfile(ctx, pool, ada.ID, "x", ""); !errors.Is(err, store.ErrNotFound) {
+	if _, err := store.UpdateUser(ctx, pool, ada.ID, store.UserChange{Profile: &store.Profile{Name: "x"}}, bothOn); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("gitlab: %v, want ErrNotFound", err)
 	}
 }
