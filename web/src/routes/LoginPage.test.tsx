@@ -273,6 +273,7 @@ describe('login page error codes', () => {
       'login_failed',
       'Sign-in with GitLab failed. Try again, and contact an administrator if it keeps failing.',
     ],
+    ['not_enabled', 'GitLab sign-in is turned off. Use a local account instead.'],
   ])('shows the message for %s', async (code, message) => {
     mockFetch(anonymous());
     renderApp(`/login?error=${code}`);

@@ -368,10 +368,22 @@ func TestIntegrationGitLabSignInSwitch(t *testing.T) {
 			if tt.enabled {
 				return
 			}
-			code, body := c.do("GET", "/api/v1/auth/gitlab/login", nil)
-			e, _ := body["error"].(map[string]any)
-			if code != 404 || errCode(body) != "not_enabled" || e["message"] != "GitLab sign-in is not enabled on this server." {
-				t.Fatalf("gitlab login = %d %v", code, body)
+			// The browser goes back to the sign-in page, which names the
+			// problem, from the start of a sign-in and from GitLab's answer.
+			noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			for _, path := range []string{"/api/v1/auth/gitlab/login?return_to=%2F", "/api/v1/auth/gitlab/callback?code=c&state=s"} {
+				req, err := http.NewRequestWithContext(t.Context(), "GET", base+path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp, err := noFollow.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/login?error=not_enabled" {
+					t.Fatalf("%s = %d, Location %q", path, resp.StatusCode, resp.Header.Get("Location"))
+				}
 			}
 		})
 	}

@@ -201,14 +201,16 @@ func serveApp(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	apply(snap)
 	conf.OnChange(apply)
 
-	notEnabledGitLab := httpapi.NotEnabled("GitLab sign-in")
+	// While GitLab sign-in is off, its endpoints send the browser back to
+	// the sign-in page, which says so.
+	gitlabOff := auth.GitLabOff(cfg.Secure())
 	gitlabHandler := func(pick func(*auth.GitLab) http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if g := gitlab.Load(); g != nil {
 				pick(g).ServeHTTP(w, r)
 				return
 			}
-			notEnabledGitLab.ServeHTTP(w, r)
+			gitlabOff.ServeHTTP(w, r)
 		})
 	}
 	notEnabledLocal := httpapi.NotEnabled("Local sign-in")

@@ -45,7 +45,9 @@ const (
 	loginExpired         = "login_expired"
 	loginGroupNotAllowed = "group_not_allowed"
 	loginFailed          = "login_failed"
-	loginDisabled        = reasonDisabled
+	// loginNotEnabled: GitLab sign-in is switched off or not configured.
+	loginNotEnabled = "not_enabled"
+	loginDisabled   = reasonDisabled
 )
 
 // GitLabUserStore stores signed-in GitLab users. *store.Queries satisfies it.
@@ -154,12 +156,7 @@ type oidcCookie struct {
 	ReturnTo string `json:"r"`
 }
 
-func (g *GitLab) cookieName() string {
-	if g.opts.Secure {
-		return "__Host-scanopsis_oidc"
-	}
-	return "scanopsis_oidc"
-}
+func (g *GitLab) cookieName() string { return oidcCookieName(g.opts.Secure) }
 
 func (g *GitLab) cookie(value string, maxAge int) *http.Cookie {
 	return &http.Cookie{ //nolint:gosec // Secure follows the public URL scheme; false only for plain-HTTP evaluation setups
@@ -210,6 +207,31 @@ func unsafeInPath(r rune) bool { return r == '\\' || r < 0x20 || r == 0x7f }
 // isLocalPath reports whether s starts with exactly one slash.
 func isLocalPath(s string) bool {
 	return strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.ContainsFunc(s, unsafeInPath)
+}
+
+// oidcCookieName is the name of the cookie that carries a sign-in from
+// LoginHandler to CallbackHandler.
+func oidcCookieName(secure bool) string {
+	if secure {
+		return "__Host-scanopsis_oidc"
+	}
+	return "scanopsis_oidc"
+}
+
+// GitLabOff returns the handler of the GitLab sign-in endpoints while GitLab
+// sign-in is switched off or not configured. Both are browser navigations,
+// from the sign-in page and back from GitLab, so it sends the browser to the
+// sign-in page with the error not_enabled instead of answering JSON, and
+// forgets a sign-in started before GitLab sign-in was turned off.
+func GitLabOff(secure bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure follows the public URL scheme, as for the sign-in cookie
+			Name: oidcCookieName(secure), Value: "", Path: "/", MaxAge: -1,
+			HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
+		})
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, "/login?error="+loginNotEnabled, http.StatusFound)
+	})
 }
 
 // LoginHandler starts sign-in: GET /api/v1/auth/gitlab/login.

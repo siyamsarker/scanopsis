@@ -680,3 +680,30 @@ func TestDisabledGitLabUserIsRefused(t *testing.T) {
 		t.Fatalf("audit = %+v", e.audit.events)
 	}
 }
+
+func TestGitLabOff(t *testing.T) {
+	// A browser that comes to the GitLab sign-in endpoints while GitLab
+	// sign-in is off, for example back from GitLab after an administrator
+	// switched it off, lands on the sign-in page with a message, and a
+	// sign-in it started earlier is forgotten.
+	for _, secure := range []bool{false, true} {
+		name := "scanopsis_oidc"
+		if secure {
+			name = "__Host-scanopsis_oidc"
+		}
+		for _, path := range []string{"/api/v1/auth/gitlab/login?return_to=/x", "/api/v1/auth/gitlab/callback?code=c&state=s"} {
+			w := httptest.NewRecorder()
+			auth.GitLabOff(secure).ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil))
+			if w.Code != http.StatusFound || w.Header().Get("Location") != "/login?error=not_enabled" {
+				t.Errorf("%s: status %d, location %q", path, w.Code, w.Header().Get("Location"))
+			}
+			if w.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("%s: Cache-Control %q", path, w.Header().Get("Cache-Control"))
+			}
+			cookies := w.Result().Cookies()
+			if len(cookies) != 1 || cookies[0].Name != name || cookies[0].MaxAge >= 0 || cookies[0].Secure != secure || cookies[0].Path != "/" {
+				t.Errorf("%s: cookies %+v", path, cookies)
+			}
+		}
+	}
+}

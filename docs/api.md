@@ -407,7 +407,7 @@ Responses:
 
 GitLab redirect target. Completes sign-in.
 
-On success, sets the session cookie and redirects to return_to. On failure, redirects to /login?error=<code> where code is one of access_denied, account_disabled, group_not_allowed, login_expired, login_failed.
+On success, sets the session cookie and redirects to return_to. On failure, redirects to /login?error=<code> where code is one of access_denied, account_disabled, group_not_allowed, login_expired, login_failed, or not_enabled when GitLab sign-in is turned off or not configured.
 
 - Operation ID: `gitlabCallback`
 - Authentication: None
@@ -446,8 +446,7 @@ Responses:
 
 | Status | Description | Body |
 |---|---|---|
-| 302 | Redirect to the GitLab authorization endpoint. | none |
-| 404 | GitLab sign-in is turned off or not configured. | `application/json` [Error](#error) |
+| 302 | Redirect to the GitLab authorization endpoint, or to /login?error=not_enabled when GitLab sign-in is turned off or not configured. | none |
 | 503 | GitLab could not be reached, or the server is busy (code busy; Retry-After gives seconds). | `application/json` [Error](#error) |
 
 ### `POST /api/v1/auth/local/login`

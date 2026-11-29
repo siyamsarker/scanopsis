@@ -121,8 +121,7 @@ paths:
           in: query
           schema: { type: string, example: /services }
       responses:
-        "302": { description: Redirect to the GitLab authorization endpoint. }
-        "404": { description: GitLab sign-in is turned off or not configured., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "302": { description: "Redirect to the GitLab authorization endpoint, or to /login?error=not_enabled when GitLab sign-in is turned off or not configured." }
         "503": { description: "GitLab could not be reached, or the server is busy (code busy; Retry-After gives seconds).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/v1/auth/gitlab/callback:
     get:
@@ -132,7 +131,8 @@ paths:
         On success, sets the session cookie and redirects to return_to. On
         failure, redirects to /login?error=<code> where code is one of
         access_denied, account_disabled, group_not_allowed, login_expired,
-        login_failed.
+        login_failed, or not_enabled when GitLab sign-in is turned off or not
+        configured.
       operationId: gitlabCallback
       security: []
       parameters:

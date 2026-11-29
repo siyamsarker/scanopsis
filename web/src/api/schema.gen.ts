@@ -108,7 +108,8 @@ export interface paths {
          * @description On success, sets the session cookie and redirects to return_to. On
          *     failure, redirects to /login?error=<code> where code is one of
          *     access_denied, account_disabled, group_not_allowed, login_expired,
-         *     login_failed.
+         *     login_failed, or not_enabled when GitLab sign-in is turned off or not
+         *     configured.
          */
         get: operations["gitlabCallback"];
         put?: never;
@@ -2298,21 +2299,12 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirect to the GitLab authorization endpoint. */
+            /** @description Redirect to the GitLab authorization endpoint, or to /login?error=not_enabled when GitLab sign-in is turned off or not configured. */
             302: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description GitLab sign-in is turned off or not configured. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
             };
             /** @description GitLab could not be reached, or the server is busy (code busy; Retry-After gives seconds). */
             503: {
