@@ -460,3 +460,77 @@ func TestIntegrationAdminKeepsAnAdministratorWhoCanSignIn(t *testing.T) {
 		t.Fatalf("bad switch: code %d stderr %q", code, errs)
 	}
 }
+
+// TestIntegrationAdminForce: --force disables or deletes the administrator
+// the checks keep, with a warning before the change and a forced audit
+// event; on any other account it changes nothing.
+func TestIntegrationAdminForce(t *testing.T) {
+	ctx := context.Background()
+	e := newAdminEnv(t)
+	e.localUser(t, "root", "the root passphrase")
+	vic := e.localUser(t, "vic", "the vic passphrase")
+	if _, err := e.q.SetUserRole(ctx, store.SetUserRoleParams{ID: vic.ID, Role: store.RoleViewer}); err != nil {
+		t.Fatal(err)
+	}
+	ada, err := e.q.UpsertGitLabUser(ctx, store.UpsertGitLabUserParams{
+		GitlabIssuer: pgtype.Text{String: "https://gitlab.example.com", Valid: true},
+		GitlabUserID: pgtype.Int8{Int64: 5, Valid: true}, Username: "ada", Name: "Ada", Email: "ada@example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.q.SetUserRole(ctx, store.SetUserRoleParams{ID: ada.ID, Role: store.RoleAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	forcedEvents := func() int {
+		return e.count(t, `SELECT count(*) FROM audit_log WHERE actor = 'cli' AND detail ? 'forced' AND detail->'forced' = 'true'::jsonb`)
+	}
+
+	// An ordinary account: --force changes nothing in the output or the log.
+	code, out, errs := e.run("disable-user", "--force", "local:vic")
+	if code != 0 || errs != "" || out != "The account local:vic was disabled and signed out everywhere.\n" || forcedEvents() != 0 {
+		t.Fatalf("plain: code %d stdout %q stderr %q forced %d", code, out, errs, forcedEvents())
+	}
+
+	// GitLab sign-in is off: root is the last administrator who can sign in.
+	// Without --force the refusal is as before.
+	if code, _, errs := e.run("disable-user", "local:root"); code != 1 || !strings.Contains(errs, "no administrator could sign in afterwards") {
+		t.Fatalf("without --force: code %d stderr %q", code, errs)
+	}
+	code, out, errs = e.run("disable-user", "local:root", "--force")
+	if code != 0 || !strings.Contains(out, "local:root was disabled") ||
+		!strings.HasPrefix(errs, "scanopsis admin: warning: no administrator can sign in afterwards: local:root is the last administrator who can sign in") {
+		t.Fatalf("forced disable: code %d stdout %q stderr %q", code, out, errs)
+	}
+	if forcedEvents() != 1 {
+		t.Fatalf("%d forced events, want 1", forcedEvents())
+	}
+
+	// ada is now the last enabled administrator at all.
+	if code, _, errs := e.run("delete-user", "gitlab:ada"); code != 1 || !strings.Contains(errs, "last enabled administrator") {
+		t.Fatalf("without --force: code %d stderr %q", code, errs)
+	}
+	code, out, errs = e.run("delete-user", "--force", "gitlab:ada")
+	if code != 0 || !strings.Contains(out, "gitlab:ada was deleted") ||
+		!strings.HasPrefix(errs, "scanopsis admin: warning: gitlab:ada is the last enabled administrator") {
+		t.Fatalf("forced delete: code %d stdout %q stderr %q", code, out, errs)
+	}
+	if forcedEvents() != 2 || e.count(t, "SELECT count(*) FROM users WHERE role = 'admin' AND disabled_at IS NULL") != 0 {
+		t.Fatalf("forced events %d", forcedEvents())
+	}
+
+	// The way back for a disabled local administrator: enable, new password.
+	if code, _, errs := e.run("enable-user", "local:root"); code != 0 {
+		t.Fatalf("enable: code %d stderr %q", code, errs)
+	}
+	if code, _, errs := e.run("reset-password", "root"); code != 0 {
+		t.Fatalf("reset-password: code %d stderr %q", code, errs)
+	}
+
+	// Other commands do not take --force.
+	for _, args := range [][]string{{"enable-user", "--force", "local:root"}, {"reset-2fa", "--force", "local:root"}} {
+		if code, _, _ := e.run(args...); code != 2 {
+			t.Errorf("%v: code %d, want 2", args, code)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -39,7 +40,8 @@ func TestAdminHelp(t *testing.T) {
 		code, out, errs := runAdminArgs(nil, a)
 		if code != 0 || errs != "" || !strings.Contains(out, "reset-password <username>") || !strings.Contains(out, "reset-2fa") ||
 			!strings.Contains(out, "disable-user") || !strings.Contains(out, "enable-user") || !strings.Contains(out, "delete-user") ||
-			!strings.Contains(out, "export-report <scan-id>") {
+			!strings.Contains(out, "export-report <scan-id>") || !strings.Contains(out, "disable-user [--force] <account>") ||
+			!strings.Contains(out, "delete-user [--force] <account>") || !strings.Contains(out, "--force") {
 			t.Errorf("%s: code %d stdout %q stderr %q", a, code, out, errs)
 		}
 	}
@@ -47,28 +49,35 @@ func TestAdminHelp(t *testing.T) {
 
 func TestAdminUsageErrors(t *testing.T) {
 	cases := map[string][]string{
-		"no arguments":          {},
-		"unknown command":       {"frobnicate"},
-		"reset-password none":   {"reset-password"},
-		"reset-password two":    {"reset-password", "a", "b"},
-		"reset-password empty":  {"reset-password", ""},
-		"reset-password flag":   {"reset-password", "--force"},
-		"reset-2fa none":        {"reset-2fa"},
-		"reset-2fa two":         {"reset-2fa", "local:a", "local:b"},
-		"reset-2fa bare name":   {"reset-2fa", "alice"},
-		"reset-2fa no username": {"reset-2fa", "local:"},
-		"reset-2fa bad source":  {"reset-2fa", "ldap:alice"},
-		"export none":           {"export-report"},
-		"export two":            {"export-report", "1", "2"},
-		"export not a number":   {"export-report", "abc"},
-		"export zero":           {"export-report", "0"},
-		"export negative":       {"export-report", "-5"},
-		"export flag":           {"export-report", "--all"},
-		"disable-user none":     {"disable-user"},
-		"enable-user bare name": {"enable-user", "alice"},
-		"delete-user two":       {"delete-user", "local:a", "local:b"},
-		"delete-user bad":       {"delete-user", "ldap:a"},
-		"reset-2fa bad id":      {"reset-2fa", "gitlab-id:abc"},
+		"no arguments":            {},
+		"unknown command":         {"frobnicate"},
+		"reset-password none":     {"reset-password"},
+		"reset-password two":      {"reset-password", "a", "b"},
+		"reset-password empty":    {"reset-password", ""},
+		"reset-password flag":     {"reset-password", "--force"},
+		"reset-2fa none":          {"reset-2fa"},
+		"reset-2fa two":           {"reset-2fa", "local:a", "local:b"},
+		"reset-2fa bare name":     {"reset-2fa", "alice"},
+		"reset-2fa no username":   {"reset-2fa", "local:"},
+		"reset-2fa bad source":    {"reset-2fa", "ldap:alice"},
+		"export none":             {"export-report"},
+		"export two":              {"export-report", "1", "2"},
+		"export not a number":     {"export-report", "abc"},
+		"export zero":             {"export-report", "0"},
+		"export negative":         {"export-report", "-5"},
+		"export flag":             {"export-report", "--all"},
+		"disable-user none":       {"disable-user"},
+		"enable-user bare name":   {"enable-user", "alice"},
+		"delete-user two":         {"delete-user", "local:a", "local:b"},
+		"delete-user bad":         {"delete-user", "ldap:a"},
+		"reset-2fa bad id":        {"reset-2fa", "gitlab-id:abc"},
+		"reset-2fa force":         {"reset-2fa", "--force", "local:a"},
+		"enable-user force":       {"enable-user", "--force", "local:a"},
+		"export force":            {"export-report", "--force", "1"},
+		"disable-user only force": {"disable-user", "--force"},
+		"delete-user force twice": {"delete-user", "--force", "--force", "local:a"},
+		"delete-user force two":   {"delete-user", "--force", "local:a", "local:b"},
+		"disable-user short flag": {"disable-user", "-f", "local:a"},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -189,7 +198,11 @@ func TestDescribeAdminError(t *testing.T) {
 type recAudit struct{ events []string }
 
 func (r *recAudit) Record(_ context.Context, actor, action string, detail map[string]any) {
-	r.events = append(r.events, actor+" "+action+" "+detail["username"].(string))
+	e := actor + " " + action + " " + detail["username"].(string)
+	if detail["forced"] == true {
+		e += " forced"
+	}
+	r.events = append(r.events, e)
 }
 
 type fakeBackend struct {
@@ -204,6 +217,24 @@ type fakeBackend struct {
 	// access records disable (+id), enable (-id) and delete (x id) calls.
 	access    []string
 	accessErr error
+	// refuse is the error the administrator checks give; a forced change
+	// records and warns about it instead.
+	refuse error
+}
+
+// refused applies f.refuse as the store does, with or without force.
+func (f *fakeBackend) refused(force *store.Forced) error {
+	if f.refuse == nil {
+		return nil
+	}
+	if force == nil {
+		return f.refuse
+	}
+	force.Bypassed = f.refuse
+	if force.Warn != nil {
+		force.Warn(f.refuse)
+	}
+	return nil
 }
 
 func (f *fakeBackend) gitlab(match func(store.User) bool) ([]store.User, error) {
@@ -268,16 +299,22 @@ func (f *fakeBackend) backend() *adminBackend {
 			f.resets = append(f.resets, id)
 			return nil
 		},
-		setDisabled: func(_ context.Context, id int64, disabled bool) (store.User, error) {
+		setDisabled: func(_ context.Context, id int64, disabled bool, force *store.Forced) (store.User, error) {
 			if f.accessErr != nil {
 				return store.User{}, f.accessErr
+			}
+			if err := f.refused(force); disabled && err != nil {
+				return store.User{}, err
 			}
 			f.access = append(f.access, map[bool]string{true: "+", false: "-"}[disabled]+strconv.FormatInt(id, 10))
 			return store.User{ID: id}, nil
 		},
-		deleteUser: func(_ context.Context, id int64) (store.User, error) {
+		deleteUser: func(_ context.Context, id int64, force *store.Forced) (store.User, error) {
 			if f.accessErr != nil {
 				return store.User{}, f.accessErr
+			}
+			if err := f.refused(force); err != nil {
+				return store.User{}, err
 			}
 			f.access = append(f.access, "x"+strconv.FormatInt(id, 10))
 			return store.User{ID: id}, nil
@@ -421,11 +458,11 @@ func TestGitLabNameOfTwoInstancesIsRefused(t *testing.T) {
 		t.Fatalf("gitlab-id: %v, resets %v", err, f.resets)
 	}
 	// The same GitLab id on two instances: name the account by its id.
-	err = b.changeAccess(ctx, "disable-user", ref(t, "gitlab-id:9"), &out)
+	err = b.changeAccess(ctx, "disable-user", ref(t, "gitlab-id:9"), false, &out, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "id:4 (gitlab:ada") || !strings.Contains(err.Error(), "id:6 (gitlab:bob") {
 		t.Fatalf("ambiguous GitLab id: %v", err)
 	}
-	if err := b.changeAccess(ctx, "disable-user", ref(t, "id:6"), &out); err != nil || !reflect.DeepEqual(f.access, []string{"+6"}) {
+	if err := b.changeAccess(ctx, "disable-user", ref(t, "id:6"), false, &out, io.Discard); err != nil || !reflect.DeepEqual(f.access, []string{"+6"}) {
 		t.Fatalf("id: %v, access %v", err, f.access)
 	}
 }
@@ -494,6 +531,57 @@ func (r *recordingAudit) Record(_ context.Context, actor, action string, detail 
 	r.events = append(r.events, fmt.Sprint(actor, " ", action, " ", detail))
 }
 
+func TestAccessCommandsForce(t *testing.T) {
+	f := &fakeBackend{users: []store.User{{ID: 3, Source: "local", Username: "root"}, {ID: 7, Source: "local", Username: "vic"}}}
+	b := f.backend()
+	ctx := context.Background()
+	var out, warn bytes.Buffer
+
+	// Nothing to bypass: --force changes nothing in the output or the audit log.
+	if err := b.changeAccess(ctx, "disable-user", ref(t, "local:vic"), true, &out, &warn); err != nil || warn.Len() != 0 ||
+		strings.TrimSpace(out.String()) != "The account local:vic was disabled and signed out everywhere." {
+		t.Fatalf("plain: %v, stdout %q, stderr %q", err, out.String(), warn.String())
+	}
+	for _, c := range []struct {
+		cmd    string
+		refuse error
+		want   []string
+	}{
+		{"disable-user", store.ErrLastAdmin, []string{
+			"scanopsis admin: warning: local:root is the last enabled administrator",
+			"no enabled administrator is left", "enable-user local:root",
+			"restart the server", "setup token", "Lock out a compromised administrator"}},
+		{"delete-user", store.ErrNoAdminCanSignIn, []string{
+			"scanopsis admin: warning: no administrator can sign in afterwards: local:root is the last administrator who can sign in",
+			"Turn local sign-in on again", "Turn GitLab sign-in on again", "Lock out a compromised administrator"}},
+	} {
+		f.refuse = c.refuse
+		out.Reset()
+		warn.Reset()
+		if err := b.changeAccess(ctx, c.cmd, ref(t, "local:root"), true, &out, &warn); err != nil {
+			t.Fatalf("%s --force: %v", c.cmd, err)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(warn.String(), w) {
+				t.Errorf("%s: warning lacks %q:\n%s", c.cmd, w, warn.String())
+			}
+		}
+		if out.Len() == 0 {
+			t.Errorf("%s: no result line", c.cmd)
+		}
+		// Without --force the refusal is unchanged.
+		wantErr := map[error]string{store.ErrLastAdmin: "is the last enabled administrator", store.ErrNoAdminCanSignIn: "no administrator could sign in afterwards"}[c.refuse]
+		warn.Reset()
+		if err := b.changeAccess(ctx, c.cmd, ref(t, "local:root"), false, &out, &warn); err == nil || !strings.Contains(err.Error(), wantErr) || warn.Len() != 0 {
+			t.Fatalf("%s without --force: %v, warning %q", c.cmd, err, warn.String())
+		}
+	}
+	want := []string{"cli user.disabled vic", "cli user.disabled root forced", "cli user.deleted root forced"}
+	if !reflect.DeepEqual(f.rec.events, want) {
+		t.Fatalf("audit %v, want %v", f.rec.events, want)
+	}
+}
+
 func TestAccessCommands(t *testing.T) {
 	f := &fakeBackend{users: []store.User{
 		{ID: 3, Source: "local", Username: "root"},
@@ -508,7 +596,7 @@ func TestAccessCommands(t *testing.T) {
 		{"delete-user", "local", "root", "The account local:root was deleted."},
 	} {
 		out.Reset()
-		if err := b.changeAccess(ctx, c.cmd, ref(t, c.source+":"+c.name), &out); err != nil || strings.TrimSpace(out.String()) != c.want {
+		if err := b.changeAccess(ctx, c.cmd, ref(t, c.source+":"+c.name), false, &out, io.Discard); err != nil || strings.TrimSpace(out.String()) != c.want {
 			t.Fatalf("%s: %v, output %q", c.cmd, err, out.String())
 		}
 	}
@@ -518,7 +606,7 @@ func TestAccessCommands(t *testing.T) {
 	if !reflect.DeepEqual(f.rec.events, []string{"cli user.disabled ada", "cli user.enabled ada", "cli user.deleted root"}) {
 		t.Fatalf("audit %v", f.rec.events)
 	}
-	if err := b.changeAccess(ctx, "disable-user", ref(t, "gitlab:ghost"), &out); err == nil || !strings.Contains(err.Error(), "no gitlab account") {
+	if err := b.changeAccess(ctx, "disable-user", ref(t, "gitlab:ghost"), false, &out, io.Discard); err == nil || !strings.Contains(err.Error(), "no gitlab account") {
 		t.Fatalf("ghost: %v", err)
 	}
 	for err, want := range map[error]string{
@@ -528,7 +616,7 @@ func TestAccessCommands(t *testing.T) {
 		errors.New("boom"):        "boom",
 	} {
 		f.accessErr = err
-		if got := b.changeAccess(ctx, "delete-user", ref(t, "local:root"), &out); got == nil || !strings.Contains(got.Error(), want) {
+		if got := b.changeAccess(ctx, "delete-user", ref(t, "local:root"), false, &out, io.Discard); got == nil || !strings.Contains(got.Error(), want) {
 			t.Fatalf("%v: %v", err, got)
 		}
 	}

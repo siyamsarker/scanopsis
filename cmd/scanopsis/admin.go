@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,18 +46,20 @@ Commands:
       Remove the two-factor enrolment and recovery codes of an account and
       sign it out everywhere. The user enrols again at the next sign-in.
 
-  disable-user <account>
+  disable-user [--force] <account>
       Refuse every sign-in of the account and sign it out everywhere. The
-      last enabled administrator cannot be disabled.
+      last enabled administrator cannot be disabled, nor the last one who
+      can sign in with a sign-in method that is on, unless you add --force.
 
   enable-user <account>
       Let a disabled account sign in again.
 
-  delete-user <account>
+  delete-user [--force] <account>
       Delete the account with its sessions and recovery codes. The audit log
       keeps its entries. A GitLab user who signs in again comes back as a new
       viewer; disable the account instead to keep it out. The last enabled
-      administrator cannot be deleted.
+      administrator cannot be deleted, nor the last one who can sign in with
+      a sign-in method that is on, unless you add --force.
 
   export-report <scan-id>
       Write the original Trivy report of a scan to standard output as JSON,
@@ -65,6 +68,12 @@ Commands:
       retention 30 days after the scan unless the scan is current; the
       command then fails. In the container:
       docker compose exec scanopsis /scanopsis admin export-report 42 > report.json
+
+--force (disable-user and delete-user only) makes the change even for the
+last enabled administrator or the last one who can sign in, for example to
+lock out a compromised administrator at once. The command then prints a
+warning that says how to get an administrator back, and the audit log marks
+the change as forced. On any other account --force changes nothing.
 
 An account is written one of these ways:
   local:<username>   a local account
@@ -99,9 +108,11 @@ type adminBackend struct {
 	resetMFA    func(ctx context.Context, id int64) error
 	// rawReport returns the stored, gzip-compressed report of a scan; empty
 	// when it was cleared, pgx.ErrNoRows when the scan does not exist.
-	rawReport   func(ctx context.Context, id int64) ([]byte, error)
-	setDisabled func(ctx context.Context, id int64, disabled bool) (store.User, error)
-	deleteUser  func(ctx context.Context, id int64) (store.User, error)
+	rawReport func(ctx context.Context, id int64) ([]byte, error)
+	// setDisabled and deleteUser skip the administrator checks when force
+	// is not nil, see store.Forced.
+	setDisabled func(ctx context.Context, id int64, disabled bool, force *store.Forced) (store.User, error)
+	deleteUser  func(ctx context.Context, id int64, force *store.Forced) (store.User, error)
 	audit       auth.AuditRecorder
 }
 
@@ -129,7 +140,14 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 			return b.resetPassword(ctx, rest[0], out)
 		}
 	case "reset-2fa", "disable-user", "enable-user", "delete-user":
-		if len(rest) != 1 {
+		force := false
+		if cmd == "disable-user" || cmd == "delete-user" {
+			if i := slices.Index(rest, "--force"); i >= 0 {
+				force = true
+				rest = slices.Delete(slices.Clone(rest), i, i+1)
+			}
+		}
+		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
 			return usageError(stderr, cmd+" needs exactly one argument: the account, such as local:<username> or gitlab:<username>.")
 		}
 		ref, ok := parseAccount(rest[0])
@@ -140,7 +158,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 			if cmd == "reset-2fa" {
 				return b.reset2FA(ctx, ref, out)
 			}
-			return b.changeAccess(ctx, cmd, ref, out)
+			return b.changeAccess(ctx, cmd, ref, force, out, stderr)
 		}
 	case "export-report":
 		var id int64
@@ -194,11 +212,11 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 			})
 		},
 		resetMFA: func(ctx context.Context, id int64) error { return store.ResetMFA(ctx, pool, id) },
-		setDisabled: func(ctx context.Context, id int64, disabled bool) (store.User, error) {
-			return store.SetUserDisabled(ctx, pool, id, disabled, signInFromSettings(getenv, os.ReadFile))
+		setDisabled: func(ctx context.Context, id int64, disabled bool, force *store.Forced) (store.User, error) {
+			return store.SetUserDisabled(ctx, pool, id, disabled, signInFromSettings(getenv, os.ReadFile), force)
 		},
-		deleteUser: func(ctx context.Context, id int64) (store.User, error) {
-			return store.DeleteUser(ctx, pool, id, signInFromSettings(getenv, os.ReadFile))
+		deleteUser: func(ctx context.Context, id int64, force *store.Forced) (store.User, error) {
+			return store.DeleteUser(ctx, pool, id, signInFromSettings(getenv, os.ReadFile), force)
 		},
 		rawReport: q.ScanRawReport,
 		audit:     audit.New(q, slog.New(slog.NewTextHandler(stderr, nil))),
@@ -382,22 +400,31 @@ func (b *adminBackend) exportReport(ctx context.Context, id int64, stdout io.Wri
 // accountName is how output names an account: source:username.
 func accountName(u store.User) string { return u.Source + ":" + u.Username }
 
-// changeAccess runs disable-user, enable-user or delete-user.
-func (b *adminBackend) changeAccess(ctx context.Context, cmd string, ref accountRef, stdout io.Writer) error {
+// changeAccess runs disable-user, enable-user or delete-user. With force,
+// disable-user and delete-user skip the administrator checks; when a check
+// is bypassed, a warning goes to warn before the change is written and the
+// audit event is marked forced.
+func (b *adminBackend) changeAccess(ctx context.Context, cmd string, ref accountRef, force bool, stdout, warn io.Writer) error {
 	user, err := b.findUser(ctx, ref)
 	if err != nil {
 		return err
 	}
+	var forced *store.Forced
+	if force {
+		forced = &store.Forced{Warn: func(bypassed error) {
+			_, _ = fmt.Fprintf(warn, "scanopsis admin: warning: %s\n", forcedWarning(cmd, user, bypassed))
+		}}
+	}
 	var action, done string
 	switch cmd {
 	case "disable-user":
-		_, err = b.setDisabled(ctx, user.ID, true)
+		_, err = b.setDisabled(ctx, user.ID, true, forced)
 		action, done = audit.ActionUserDisabled, "was disabled and signed out everywhere"
 	case "enable-user":
-		_, err = b.setDisabled(ctx, user.ID, false)
+		_, err = b.setDisabled(ctx, user.ID, false, nil)
 		action, done = audit.ActionUserEnabled, "was enabled and can sign in again"
 	default:
-		_, err = b.deleteUser(ctx, user.ID)
+		_, err = b.deleteUser(ctx, user.ID, forced)
 		action, done = audit.ActionUserDeleted, "was deleted"
 	}
 	switch {
@@ -410,9 +437,38 @@ func (b *adminBackend) changeAccess(ctx context.Context, cmd string, ref account
 	case err != nil:
 		return fmt.Errorf("%s: %w", cmd, err)
 	}
-	b.audit.Record(ctx, actorCLI, action, map[string]any{"user_id": user.ID, "username": user.Username, "source": user.Source})
+	detail := map[string]any{"user_id": user.ID, "username": user.Username, "source": user.Source}
+	if forced != nil && forced.Bypassed != nil {
+		detail["forced"] = true
+	}
+	b.audit.Record(ctx, actorCLI, action, detail)
 	_, _ = fmt.Fprintf(stdout, "The account %s %s.\n", accountName(user), done)
 	return nil
+}
+
+// forcedWarning says what is true after a forced change and how to get an
+// administrator back.
+func forcedWarning(cmd string, user store.User, bypassed error) string {
+	name := accountName(user)
+	const guide = `See "Lock out a compromised administrator" in the operations guide.`
+	if errors.Is(bypassed, store.ErrLastAdmin) {
+		again := "enable a disabled administrator with enable-user"
+		if cmd == "disable-user" {
+			again = "run enable-user " + name
+		}
+		return name + " is the last enabled administrator, so no enabled administrator is left afterwards. " +
+			"To get one back, " + again + " (for a local account, then reset-password and reset-2fa), " +
+			"or, once no administrator account is left at all, restart the server: its log then shows a setup token, " +
+			"and the setup page creates a new local administrator. " + guide
+	}
+	again := ""
+	if cmd == "disable-user" {
+		again = ", or run enable-user " + name
+	}
+	return "no administrator can sign in afterwards: " + name + " is the last administrator who can sign in " +
+		"with a sign-in method that is on. To get one back, turn on the sign-in method of another administrator " +
+		`("Turn local sign-in on again" or "Turn GitLab sign-in on again" in the operations guide), then reset that ` +
+		"account's password with reset-password if it is a local account" + again + ". " + guide
 }
 
 func (b *adminBackend) findUser(ctx context.Context, ref accountRef) (store.User, error) {

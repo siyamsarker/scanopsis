@@ -432,7 +432,7 @@ func (u userStore) ResetMFA(ctx context.Context, id int64) error {
 
 func (u userStore) SetUserDisabled(ctx context.Context, id int64, disabled bool) (out store.User, err error) {
 	err = u.guarded(func(m store.SignInCheck) error {
-		out, err = store.SetUserDisabled(ctx, u.pool, id, disabled, m)
+		out, err = store.SetUserDisabled(ctx, u.pool, id, disabled, m, nil)
 		return err
 	})
 	return out, err
@@ -440,7 +440,7 @@ func (u userStore) SetUserDisabled(ctx context.Context, id int64, disabled bool)
 
 func (u userStore) DeleteUser(ctx context.Context, id int64) (out store.User, err error) {
 	err = u.guarded(func(m store.SignInCheck) error {
-		out, err = store.DeleteUser(ctx, u.pool, id, m)
+		out, err = store.DeleteUser(ctx, u.pool, id, m, nil)
 		return err
 	})
 	return out, err

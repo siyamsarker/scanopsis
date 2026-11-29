@@ -40,7 +40,7 @@ type userChange func(ctx context.Context, pool *pgxpool.Pool, id int64, m store.
 
 var userChanges = map[string]userChange{
 	"disable": func(ctx context.Context, pool *pgxpool.Pool, id int64, m store.SignInCheck) error {
-		_, err := store.SetUserDisabled(ctx, pool, id, true, m)
+		_, err := store.SetUserDisabled(ctx, pool, id, true, m, nil)
 		return err
 	},
 	"demote": func(ctx context.Context, pool *pgxpool.Pool, id int64, m store.SignInCheck) error {
@@ -48,7 +48,7 @@ var userChanges = map[string]userChange{
 		return err
 	},
 	"delete": func(ctx context.Context, pool *pgxpool.Pool, id int64, m store.SignInCheck) error {
-		_, err := store.DeleteUser(ctx, pool, id, m)
+		_, err := store.DeleteUser(ctx, pool, id, m, nil)
 		return err
 	},
 }
@@ -118,17 +118,72 @@ func TestEnablingAndPromotingAreNeverRefused(t *testing.T) {
 		if _, err := store.SetUserRole(ctx, pool, vic.ID, store.RoleAdmin, m); err != nil {
 			t.Fatalf("promote: %v", err)
 		}
-		if _, err := store.SetUserDisabled(ctx, pool, vic.ID, false, m); err != nil {
+		if _, err := store.SetUserDisabled(ctx, pool, vic.ID, false, m, nil); err != nil {
 			t.Fatalf("enable: %v", err)
 		}
 		if _, err := q.SetUserDisabled(ctx, store.SetUserDisabledParams{ID: vic.ID, Disabled: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.DeleteUser(ctx, pool, vic.ID, failing); err != nil {
+	if _, err := store.DeleteUser(ctx, pool, vic.ID, failing, nil); err != nil {
 		t.Fatalf("delete a disabled admin: %v", err)
 	}
 	if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1 AND role = 'admin' AND disabled_at IS NULL", root.ID); n != 1 {
 		t.Fatal("root was touched")
 	}
+}
+
+// TestForcedChanges: a forced disable or delete skips both administrator
+// checks, says which one it bypassed, and warns before the change is
+// written; a change no check refuses is not marked.
+func TestForcedChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	forced := map[string]func(pool *pgxpool.Pool, id int64, m store.SignInCheck, f *store.Forced) error{
+		"disable": func(pool *pgxpool.Pool, id int64, m store.SignInCheck, f *store.Forced) error {
+			_, err := store.SetUserDisabled(ctx, pool, id, true, m, f)
+			return err
+		},
+		"delete": func(pool *pgxpool.Pool, id int64, m store.SignInCheck, f *store.Forced) error {
+			_, err := store.DeleteUser(ctx, pool, id, m, f)
+			return err
+		},
+	}
+	for name, change := range forced {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pool, root, ada := rootAndAda(t)
+			var warned []error
+			f := &store.Forced{Warn: func(err error) {
+				// The warning comes before the change is written.
+				if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1 AND disabled_at IS NULL", root.ID); n != 1 {
+					t.Error("warned after the change")
+				}
+				warned = append(warned, err)
+			}}
+			// root is the last administrator who can sign in.
+			if err := change(pool, root.ID, localOnly, f); err != nil {
+				t.Fatalf("forced: %v", err)
+			}
+			if !errors.Is(f.Bypassed, store.ErrNoAdminCanSignIn) || len(warned) != 1 || !errors.Is(warned[0], store.ErrNoAdminCanSignIn) {
+				t.Fatalf("bypassed %v, warned %v", f.Bypassed, warned)
+			}
+			// ada is now the last enabled administrator at all.
+			f2 := &store.Forced{}
+			if err := change(pool, ada.ID, bothOn, f2); err != nil || !errors.Is(f2.Bypassed, store.ErrLastAdmin) {
+				t.Fatalf("forced last admin: %v, bypassed %v", err, f2.Bypassed)
+			}
+			if n := count(t, pool, "SELECT count(*) FROM users WHERE role = 'admin' AND disabled_at IS NULL"); n != 0 {
+				t.Fatalf("%d enabled admins left, want none", n)
+			}
+		})
+	}
+	t.Run("nothing to bypass", func(t *testing.T) {
+		t.Parallel()
+		pool, _, ada := rootAndAda(t)
+		f := &store.Forced{Warn: func(err error) { t.Errorf("warned: %v", err) }}
+		if _, err := store.SetUserDisabled(ctx, pool, ada.ID, true, bothOn, f); err != nil || f.Bypassed != nil {
+			t.Fatalf("err %v, bypassed %v", err, f.Bypassed)
+		}
+	})
 }

@@ -192,7 +192,7 @@ func SetUserRole(ctx context.Context, pool *pgxpool.Pool, id int64, role string,
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := New(tx)
 		if role != RoleAdmin {
-			if err := guardLastAdmin(ctx, q, id, methods); err != nil {
+			if err := guardLastAdmin(ctx, q, id, methods, nil); err != nil {
 				return err
 			}
 		}
