@@ -474,7 +474,7 @@ func (s *server) resetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, name := actorName(r)
 	if actor.UserID == id {
-		writeError(w, http.StatusConflict, "own_account", "Change your own password on the Account page.")
+		writeError(w, http.StatusConflict, "own_account", "You cannot reset your own password. Ask another administrator, or run reset-password on the server.")
 		return
 	}
 	u, err := s.Users.GetUser(r.Context(), id)

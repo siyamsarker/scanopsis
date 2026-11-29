@@ -174,11 +174,11 @@ func TestResetPassword(t *testing.T) {
 		t.Fatalf("audit = %+v", e.audit.events)
 	}
 
-	// The admin principal is user 1: their own password is changed on the
-	// Account page, with the current one.
+	// The admin principal is user 1: another administrator, or the
+	// reset-password command, resets their password.
 	e.users.users[0].Source, e.users.users[0].GitlabUserID = "local", pgtype.Int8{}
 	msg := assertError(t, e.do("POST", "/api/v1/users/1/password", "admin", ""), 409, "own_account").Message
-	if msg != "Change your own password on the Account page." {
+	if msg != "You cannot reset your own password. Ask another administrator, or run reset-password on the server." {
 		t.Fatalf("message = %q", msg)
 	}
 	msg = assertError(t, e.do("POST", "/api/v1/users/3/password", "admin", ""), 400, "gitlab_account").Message

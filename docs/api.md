@@ -1545,7 +1545,7 @@ Responses:
 
 Give a local account a new temporary password (admin only).
 
-The temporary password is in this response only, as when the account is created. The account is signed out everywhere and must change the password at the next sign-in; its two-factor setup stays. Not for your own account (change it on the Account page) or a GitLab user. Recorded in the audit log as user.password_reset.
+The temporary password is in this response only, as when the account is created. The account is signed out everywhere and must change the password at the next sign-in; its two-factor setup stays. Not for your own account (another administrator, or the reset-password command on the server, resets it) or a GitLab user. Recorded in the audit log as user.password_reset.
 
 - Operation ID: `resetUserPassword`
 - Authentication: Session, admin
