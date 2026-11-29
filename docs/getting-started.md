@@ -219,10 +219,13 @@ Compose creates the networks and the containers, starts the database, waits
 until it is healthy, then starts Scanopsis. The output ends like this:
 
 ```text
- Container scanopsis-db-1 Healthy
- Container scanopsis-scanopsis-1 Starting
- Container scanopsis-scanopsis-1 Started
+ Container scanopsis-db Healthy
+ Container scanopsis Starting
+ Container scanopsis Started
 ```
+
+The containers are named `scanopsis` and `scanopsis-db`, so plain Docker
+commands such as `docker logs scanopsis` work as well.
 
 If Compose ends with `invalid mount config for type "bind": bind source path
 does not exist`, the path in the message is a secret file you did not create.
@@ -240,9 +243,9 @@ Create it as in step 2 and run `docker compose up -d` again.
    Scanopsis has passed, its status says `(health: starting)`.
 
    ```text
-   NAME                    SERVICE     STATUS                    PORTS
-   scanopsis-db-1          db          Up 41 seconds (healthy)   5432/tcp
-   scanopsis-scanopsis-1   scanopsis   Up 35 seconds (healthy)   127.0.0.1:8080->8080/tcp
+   NAME           SERVICE     STATUS                    PORTS
+   scanopsis      scanopsis   Up 35 seconds (healthy)   127.0.0.1:8080->8080/tcp
+   scanopsis-db   db          Up 40 seconds (healthy)   5432/tcp
    ```
 
 2. Check that the process is alive:
@@ -265,7 +268,7 @@ If this step fails:
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `scanopsis-scanopsis-1` is `Restarting` | Run `docker compose logs scanopsis`. The server prints `configuration error:` and one line per problem, for example `SCANOPSIS_PUBLIC_URL is required, for example https://scanopsis.example.com`. Fix `.env` and run `docker compose up -d` again. |
+| `scanopsis` is `Restarting` | Run `docker compose logs scanopsis`. The server prints `configuration error:` and one line per problem, for example `SCANOPSIS_PUBLIC_URL is required, for example https://scanopsis.example.com`. Fix `.env` and run `docker compose up -d` again. |
 | The log says `SCANOPSIS_SECRET_KEY is not valid` | `secrets/secret_key` is not a base64 encoded 32-byte key. Create it again as in step 2. |
 | `curl` cannot connect | The container is not running, or another program uses port 8080 on the host. Run `docker compose ps`. |
 | `/readyz` answers `503` | The database is not reachable. Check `docker compose logs db`, and check that the password in `secrets/database_url` matches `secrets/postgres_password`. The database user gets its password only when `data/postgres` is first filled. If you changed the password after the first start and have not finished the setup yet, run `docker compose down`, delete the folder with `sudo rm -rf data/postgres` (macOS: `rm -rf data/postgres`), create it again as in step 3, and start again. This deletes all data. |
@@ -283,7 +286,7 @@ docker compose logs scanopsis | grep setup_token
 You see one line with the setup URL and the token:
 
 ```text
-scanopsis-1  | {"time":"2026-11-22T11:11:28.675727763Z","level":"WARN","msg":"no administrator exists yet: open Scanopsis in a browser to finish the setup","setup_url":"http://localhost:8080/setup","setup_token":"zkMcwZId2nNg2LvQdmhBJYosolvDMUAFJ3AjUYADDcw"}
+scanopsis  | {"time":"2026-11-22T11:11:28.675727763Z","level":"WARN","msg":"no administrator exists yet: open Scanopsis in a browser to finish the setup","setup_url":"http://localhost:8080/setup","setup_token":"zkMcwZId2nNg2LvQdmhBJYosolvDMUAFJ3AjUYADDcw"}
 ```
 
 Copy the value of `setup_token`. If the container restarted, use the last

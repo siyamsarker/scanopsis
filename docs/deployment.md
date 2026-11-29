@@ -151,7 +151,7 @@ docker compose logs scanopsis | grep 'scanopsis listening' | tail -1
 ```
 
 ```text
-scanopsis-1  | {"time":"2026-11-25T05:10:14.290979715+01:00","level":"INFO","msg":"scanopsis listening","addr":"[::]:8080"}
+scanopsis  | {"time":"2026-11-25T05:10:14.290979715+01:00","level":"INFO","msg":"scanopsis listening","addr":"[::]:8080"}
 ```
 
 Only the log changes. The database stores points in time, so the data is the
@@ -440,7 +440,7 @@ and `--cacert` trusts the test certificate.
    for every user, and all users share one rate limit:
 
    ```text
-   scanopsis-1  | {"time":"2026-11-25T04:11:47.48065955Z","level":"INFO","msg":"request","method":"GET","path":"/healthz","status":200,"duration_ms":0,"client_ip":"172.30.0.10"}
+   scanopsis  | {"time":"2026-11-25T04:11:47.48065955Z","level":"INFO","msg":"request","method":"GET","path":"/healthz","status":200,"duration_ms":0,"client_ip":"172.30.0.10"}
    ```
 
    With the proxy listed, the start-up line shows `"trusted_proxies":1`, and
@@ -675,7 +675,7 @@ Scanopsis never turns certificate checks off. Give it your CA instead.
    ```
 
    ```text
-   scanopsis-1  | {"time":"2026-11-25T04:17:12.923843173Z","level":"INFO","msg":"scanopsis starting","version":"v0.4.3","commit":"76b3b67","config":{"listen_addr":":8080","public_url":"https://scanopsis.example.com","seeded_settings":0,"trusted_proxies":1,"custom_ca":true}}
+   scanopsis  | {"time":"2026-11-25T04:17:12.923843173Z","level":"INFO","msg":"scanopsis starting","version":"v0.4.3","commit":"76b3b67","config":{"listen_addr":":8080","public_url":"https://scanopsis.example.com","seeded_settings":0,"trusted_proxies":1,"custom_ca":true}}
    ```
 
 The CA applies to GitLab and SonarQube, not to the database (see
@@ -884,14 +884,14 @@ reads its `!override` tag (`docker compose version` shows yours).
    The output names the old `db` container as removed, for example:
 
    ```text
-    Container scanopsis-scanopsis-1 Recreate
-    Container scanopsis-db-1 Stopping
-    Container scanopsis-scanopsis-1 Recreated
-    Container scanopsis-db-1 Stopped
-    Container scanopsis-db-1 Removing
-    Container scanopsis-db-1 Removed
-    Container scanopsis-scanopsis-1 Starting
-    Container scanopsis-scanopsis-1 Started
+    Container scanopsis Recreate
+    Container scanopsis-db Stopping
+    Container scanopsis-db Stopped
+    Container scanopsis-db Removing
+    Container scanopsis-db Removed
+    Container scanopsis Recreated
+    Container scanopsis Starting
+    Container scanopsis Started
    ```
 
 5. Check that it is ready:
