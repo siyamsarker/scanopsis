@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/siyamsarker/scanopsis/internal/auth"
 	"github.com/siyamsarker/scanopsis/internal/secretbox"
@@ -170,6 +171,7 @@ func (c countingStore) LockSignInAdmins(ctx context.Context) ([]store.LockSignIn
 // guardEnv is a settings service on a fresh database with GitLab sign-in
 // configured and switched on on the Settings page.
 type guardEnv struct {
+	pool  *pgxpool.Pool
 	q     *store.Queries
 	svc   *Service
 	locks int
@@ -179,7 +181,7 @@ func newGuardEnv(t *testing.T) *guardEnv {
 	t.Helper()
 	ctx := context.Background()
 	pool := storetest.New(t)
-	e := &guardEnv{q: store.New(pool)}
+	e := &guardEnv{pool: pool, q: store.New(pool)}
 	tx := func(ctx context.Context, fn func(Store) error) error {
 		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			return fn(countingStore{Store: e.q.WithTx(tx), locks: &e.locks})
@@ -323,5 +325,74 @@ func TestIntegrationGuardNotQueriedWhenNothingTurnsOff(t *testing.T) {
 	e.mustSave(t, map[string]any{"gitlab.allowed_groups": []any{"platform"}})
 	if e.locks != 0 {
 		t.Errorf("LockSignInAdmins calls = %d, want none", e.locks)
+	}
+}
+
+// TestIntegrationGuardWaitsForConcurrentDemotion demotes the only local
+// administrator in a transaction that holds the administrator rows, as the
+// Users page does, while GitLab sign-in is being switched off. The save waits
+// for that transaction, then sees the demotion and is refused.
+func TestIntegrationGuardWaitsForConcurrentDemotion(t *testing.T) {
+	ctx := context.Background()
+	e := newGuardEnv(t)
+	root := e.localAdmin(t, "root")
+	e.gitlabAdmin(t, "ada", 5)
+
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	held := store.New(tx)
+	if _, err := held.LockAdmins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := held.SetUserRole(ctx, store.SetUserRoleParams{ID: root.ID, Role: store.RoleViewer}); err != nil {
+		t.Fatal(err)
+	}
+
+	type result struct {
+		fields map[string]string
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		fields, err := e.svc.update(ctx, map[string]any{"auth.gitlab_login_enabled": false}, "local:root")
+		done <- result{fields, err}
+	}()
+
+	// The save waits on the row lock.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%LockSignInAdmins%'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		select {
+		case r := <-done:
+			t.Fatalf("the save did not wait for the demotion: %v, %v", r.fields, r.err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the save never waited on the administrator rows")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r := <-done
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if want := map[string]string{"auth.gitlab_login_enabled": needLocalAdmin}; !reflect.DeepEqual(r.fields, want) {
+		t.Fatalf("fields = %v, want %v", r.fields, want)
+	}
+	if !e.svc.Current().GitLabEnabled() {
+		t.Error("GitLab sign-in was switched off")
 	}
 }

@@ -406,8 +406,11 @@ func (s *Service) Reload(ctx context.Context) error {
 }
 
 // validate checks the rules that span several settings and adds one message
-// per offending key to fields without replacing earlier messages.
-func validate(snap Snapshot, fields map[string]string) {
+// per offending key to fields without replacing earlier messages. patch is
+// the change being saved: the rule on the GitLab switch is reported only
+// when the change touches that switch, so turning local accounts off on an
+// installation without GitLab sign-in names local accounts alone.
+func validate(snap Snapshot, patch map[string]any, fields map[string]string) {
 	add := func(key, msg string) {
 		if _, ok := fields[key]; !ok {
 			fields[key] = msg
@@ -440,7 +443,7 @@ func validate(snap Snapshot, fields map[string]string) {
 	if !snap.LocalLoginEnabled && !snap.GitLabEnabled() {
 		add(KeyLocalLoginEnabled, "Local sign-in can be turned off only while GitLab sign-in is on and fully configured.")
 	}
-	if !snap.LocalLoginEnabled && !snap.GitLabLoginEnabled {
+	if _, changed := patch[KeyGitLabLoginEnabled]; changed && !snap.LocalLoginEnabled && !snap.GitLabLoginEnabled {
 		add(KeyGitLabLoginEnabled, "GitLab sign-in can be turned off only while local sign-in is on.")
 	}
 	if snap.SessionIdleTimeout < MinIdleTimeout {
@@ -485,7 +488,7 @@ func (s *Service) plan(cur *state, patch map[string]any, actor string, now time.
 
 	// Validate the whole resulting snapshot.
 	nextState := s.build(applyChanges(cur, changes))
-	validate(nextState.snap, fields)
+	validate(nextState.snap, patch, fields)
 	requireSecretWithNewURL(cur, nextState, patch, changes, fields)
 	return changes, fields
 }
