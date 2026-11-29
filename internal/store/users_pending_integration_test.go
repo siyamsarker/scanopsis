@@ -224,9 +224,24 @@ func TestSignInGitLabUser(t *testing.T) {
 		if _, err := store.SetUserDisabled(ctx, pool, dan.ID, true, bothOn, nil); err != nil {
 			t.Fatal(err)
 		}
+		// The sign-in is refused as disabled, and the entry keeps waiting:
+		// disabling it holds it until an administrator decides.
 		r, err := signIn(t, pool, 11, "dan", true)
-		if err != nil || !r.Bound || !r.User.DisabledAt.Valid || r.User.LastLoginAt.Valid || r.User.GitlabUserID.Int64 != 11 {
+		if err != nil || r.Bound || r.Created || r.User.ID != dan.ID || !r.User.DisabledAt.Valid || r.User.LastLoginAt.Valid {
 			t.Fatalf("result %+v, %v", r, err)
+		}
+		if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1 AND gitlab_user_id IS NULL AND last_login_at IS NULL", dan.ID); n != 1 {
+			t.Fatal("the disabled entry was tied to the GitLab user")
+		}
+		if n := count(t, pool, "SELECT count(*) FROM users"); n != 1 {
+			t.Fatalf("%d rows: sign-up made an account for the name", n)
+		}
+		// Enabled again, the next sign-in ties it.
+		if _, err := store.SetUserDisabled(ctx, pool, dan.ID, false, bothOn, nil); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := signIn(t, pool, 11, "dan", false); err != nil || !r.Bound || r.User.GitlabUserID.Int64 != 11 {
+			t.Fatalf("after enabling: %+v, %v", r, err)
 		}
 	})
 

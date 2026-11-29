@@ -31,8 +31,8 @@ type BindGitLabUserParams struct {
 }
 
 // BindGitLabUser gives a waiting row its GitLab user, with the username,
-// name and e-mail from GitLab. The role stays; a disabled row stays
-// disabled and gets no sign-in time.
+// name and e-mail from GitLab. The role stays. SignInGitLabUser never ties
+// a disabled row; the CASE only keeps the sign-in time consistent.
 func (q *Queries) BindGitLabUser(ctx context.Context, arg BindGitLabUserParams) (User, error) {
 	row := q.db.QueryRow(ctx, bindGitLabUser,
 		arg.GitlabUserID,

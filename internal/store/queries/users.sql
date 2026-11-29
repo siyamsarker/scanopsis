@@ -54,8 +54,8 @@ WHERE source = 'gitlab' AND gitlab_issuer = @gitlab_issuer AND gitlab_user_id IS
 FOR UPDATE;
 
 -- BindGitLabUser gives a waiting row its GitLab user, with the username,
--- name and e-mail from GitLab. The role stays; a disabled row stays
--- disabled and gets no sign-in time.
+-- name and e-mail from GitLab. The role stays. SignInGitLabUser never ties
+-- a disabled row; the CASE only keeps the sign-in time consistent.
 -- name: BindGitLabUser :one
 UPDATE users
 SET gitlab_user_id = @gitlab_user_id,

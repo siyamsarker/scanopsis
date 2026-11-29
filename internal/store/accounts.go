@@ -111,12 +111,15 @@ type GitLabSignInResult struct {
 //     e-mail from GitLab. A waiting row with the new username, which an
 //     administrator added for the name the user now has, is removed.
 //  2. Otherwise a waiting row with the username, in any letter case, is
-//     tied to the GitLab user and keeps its role.
+//     tied to the GitLab user and keeps its role. A disabled waiting row is
+//     returned as it is and keeps waiting, so the sign-in is refused and
+//     the row is not given to anyone while an administrator holds it.
 //  3. Otherwise, with sign-up, a viewer account is created; without it,
 //     ErrNotAdded is returned and nothing changes.
 //
 // A disabled account stays disabled and gets no sign-in time; the caller
-// refuses the sign-in.
+// refuses the sign-in. Sign-up never creates an account for the username
+// of a waiting row, disabled or not.
 func SignInGitLabUser(ctx context.Context, pool *pgxpool.Pool, in GitLabSignIn) (GitLabSignInResult, error) {
 	var out GitLabSignInResult
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
@@ -145,6 +148,11 @@ func SignInGitLabUser(ctx context.Context, pool *pgxpool.Pool, in GitLabSignIn) 
 				}
 				out.Replaced = &pending
 			}
+		case waiting && pending.DisabledAt.Valid:
+			// A disabled entry keeps waiting: the caller refuses the
+			// sign-in as disabled, and nothing is written.
+			out.User = pending
+			return nil
 		case waiting:
 			out.User, err = q.BindGitLabUser(ctx, BindGitLabUserParams{
 				ID: pending.ID, GitlabUserID: id, Username: in.Username, Name: in.Name, Email: in.Email,
