@@ -1461,7 +1461,7 @@ Responses:
 | 401 | No valid session. | `application/json` [Error](#error) |
 | 403 | The signed-in user lacks the required role. | `application/json` [Error](#error) |
 | 404 | No such user. | `application/json` [Error](#error) |
-| 409 | The change would leave no enabled administrator (code last_admin), or disables the caller's own account (code own_account). | `application/json` [Error](#error) |
+| 409 | The change would leave no enabled administrator (code last_admin), or none who can sign in with a sign-in method that is on (code no_admin_can_sign_in), or disables the caller's own account (code own_account). | `application/json` [Error](#error) |
 | 503 | The server is serving as many requests as it can and none became free within a few seconds (code busy). Nothing was done; retry after the number of seconds in Retry-After. | `application/json` [Error](#error) |
 
 ### `DELETE /api/v1/users/{id}`
@@ -1488,7 +1488,7 @@ Responses:
 | 401 | No valid session. | `application/json` [Error](#error) |
 | 403 | The signed-in user lacks the required role. | `application/json` [Error](#error) |
 | 404 | No such user. | `application/json` [Error](#error) |
-| 409 | The user is the last enabled administrator (code last_admin), or the caller (code own_account). | `application/json` [Error](#error) |
+| 409 | The user is the last enabled administrator (code last_admin), or the last one who can sign in with a sign-in method that is on (code no_admin_can_sign_in), or the caller (code own_account). | `application/json` [Error](#error) |
 | 503 | The server is serving as many requests as it can and none became free within a few seconds (code busy). Nothing was done; retry after the number of seconds in Retry-After. | `application/json` [Error](#error) |
 
 ### `DELETE /api/v1/users/{id}/mfa`

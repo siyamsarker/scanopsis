@@ -210,6 +210,22 @@ describe('users page', () => {
     expect(screen.getByLabelText('Role for ada')).toBeEnabled();
   });
 
+  it('says when no administrator could sign in after a role change', async () => {
+    const message =
+      'No administrator could sign in afterwards. Make another account that can sign in an administrator first.';
+    mockFetch(
+      usersApi((call) =>
+        call.method === 'PATCH' ? apiError(409, 'no_admin_can_sign_in', message) : undefined,
+      ),
+    );
+    renderApp('/admin/users');
+    await screen.findByLabelText('Role for ada');
+    await chooseOption('Role for ada', 'Viewer');
+    expect(await screen.findByText('The role could not be changed')).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByLabelText('Role for ada')).toHaveTextContent('Admin');
+  });
+
   it('tells viewers they need the admin role without requesting users', async () => {
     const { calls } = mockFetch((call) =>
       call.path === '/api/v1/me' ? json(200, makeUser({ role: 'viewer' })) : undefined,

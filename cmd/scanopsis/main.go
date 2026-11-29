@@ -230,7 +230,7 @@ func serveApp(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		// Requests beyond the pool's size would only queue for a connection;
 		// they wait briefly for a slot and are then answered 503 busy.
 		MaxConcurrent: int(pool.Config().MaxConns),
-		Users:         userStore{q: q, pool: pool},
+		Users:         userStore{q: q, pool: pool, conf: conf},
 		Sessions:      sessions,
 		Audit:         rec,
 		ClientIP:      resolver.IP,
@@ -394,6 +394,16 @@ func settingsTx(pool *pgxpool.Pool) func(context.Context, func(settings.Store) e
 type userStore struct {
 	q    *store.Queries
 	pool *pgxpool.Pool
+	// conf gives the sign-in methods that a change of an administrator must
+	// leave one administrator able to use, and holds settings changes while
+	// such a change runs.
+	conf *settings.Service
+}
+
+// guarded runs a change of a user with the sign-in methods held, so no
+// settings save can turn a method off between the check and the commit.
+func (u userStore) guarded(change func(store.SignInCheck) error) error {
+	return u.conf.HoldSignIn(func(m store.SignInMethods) error { return change(store.Methods(m)) })
 }
 
 func (u userStore) ListUsers(ctx context.Context, arg store.ListUsersParams) ([]store.User, error) {
@@ -408,20 +418,32 @@ func (u userStore) GetUser(ctx context.Context, id int64) (store.User, error) {
 	return usr, err
 }
 
-func (u userStore) SetUserRole(ctx context.Context, id int64, role string) (store.User, error) {
-	return store.SetUserRole(ctx, u.pool, id, role)
+func (u userStore) SetUserRole(ctx context.Context, id int64, role string) (out store.User, err error) {
+	err = u.guarded(func(m store.SignInCheck) error {
+		out, err = store.SetUserRole(ctx, u.pool, id, role, m)
+		return err
+	})
+	return out, err
 }
 
 func (u userStore) ResetMFA(ctx context.Context, id int64) error {
 	return store.ResetMFA(ctx, u.pool, id)
 }
 
-func (u userStore) SetUserDisabled(ctx context.Context, id int64, disabled bool) (store.User, error) {
-	return store.SetUserDisabled(ctx, u.pool, id, disabled)
+func (u userStore) SetUserDisabled(ctx context.Context, id int64, disabled bool) (out store.User, err error) {
+	err = u.guarded(func(m store.SignInCheck) error {
+		out, err = store.SetUserDisabled(ctx, u.pool, id, disabled, m)
+		return err
+	})
+	return out, err
 }
 
-func (u userStore) DeleteUser(ctx context.Context, id int64) (store.User, error) {
-	return store.DeleteUser(ctx, u.pool, id)
+func (u userStore) DeleteUser(ctx context.Context, id int64) (out store.User, err error) {
+	err = u.guarded(func(m store.SignInCheck) error {
+		out, err = store.DeleteUser(ctx, u.pool, id, m)
+		return err
+	})
+	return out, err
 }
 
 // expiredSessionRemover is the part of *auth.Sessions the clean-up loop uses.

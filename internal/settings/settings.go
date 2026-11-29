@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -363,6 +365,71 @@ func signInPossible(st *state) error {
 		return fmt.Errorf("local sign-in and GitLab sign-in are both turned off, so nobody could sign in: %s, or %s, then start again", local, gitlab)
 	}
 	return fmt.Errorf("local sign-in and GitLab sign-in are both turned off, and GitLab sign-in is not fully configured, so nobody could sign in: %s, or %s and configure GitLab sign-in, then start again", local, gitlab)
+}
+
+// HoldSignIn runs fn with the sign-in methods of the current settings and
+// keeps any settings change from being saved until fn returns, so a decision
+// fn makes from them, such as whether an administrator may be disabled,
+// stays true. fn must not change settings itself.
+func (s *Service) HoldSignIn(fn func(store.SignInMethods) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snap := s.cur.Load().snap
+	return fn(store.SignInMethods{Local: snap.LocalLoginEnabled, GitLab: snap.GitLabEnabled()})
+}
+
+// SignInFromRows works out the sign-in methods from the saved settings rows
+// and, for a setting without a row, the environment, then the default, as
+// the server does at start. It does not decrypt the GitLab secret: a saved
+// one is never empty, so its row is enough. The command line uses it, as it
+// has no settings service; getenv reads its environment.
+func SignInFromRows(rows []store.Setting, getenv func(string) string) (store.SignInMethods, error) {
+	saved := make(map[string]store.Setting, len(rows))
+	for _, r := range rows {
+		saved[r.Key] = r
+	}
+	switchOn := func(key string) (bool, error) {
+		d := definitionByKey[key]
+		if r, ok := saved[key]; ok {
+			var b bool
+			if err := json.Unmarshal(r.Value, &b); err != nil {
+				return false, fmt.Errorf("setting %s has an invalid stored value: %w", key, err)
+			}
+			return b, nil
+		}
+		if v := strings.TrimSpace(getenv(d.EnvVar)); v != "" {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return false, fmt.Errorf("%s must be true or false, got %q", d.EnvVar, v)
+			}
+			return b, nil
+		}
+		return d.Default.(bool), nil
+	}
+	set := func(key string) bool {
+		d := definitionByKey[key]
+		if r, ok := saved[key]; ok {
+			if d.Secret {
+				return len(r.SecretEnc) > 0
+			}
+			var v string
+			return json.Unmarshal(r.Value, &v) == nil && strings.TrimSpace(v) != ""
+		}
+		if strings.TrimSpace(getenv(d.EnvVar)) != "" {
+			return true
+		}
+		return d.Secret && strings.TrimSpace(getenv(d.EnvVar+"_FILE")) != ""
+	}
+	local, err := switchOn(KeyLocalLoginEnabled)
+	if err != nil {
+		return store.SignInMethods{}, err
+	}
+	gitlab, err := switchOn(KeyGitLabLoginEnabled)
+	if err != nil {
+		return store.SignInMethods{}, err
+	}
+	gitlab = gitlab && set(KeyGitLabURL) && set(KeyGitLabClientID) && set(KeyGitLabClientSecret)
+	return store.SignInMethods{Local: local, GitLab: gitlab}, nil
 }
 
 // Current returns the current settings without locking or any query.

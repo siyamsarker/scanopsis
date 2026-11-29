@@ -522,9 +522,10 @@ func TestAccessCommands(t *testing.T) {
 		t.Fatalf("ghost: %v", err)
 	}
 	for err, want := range map[error]string{
-		store.ErrLastAdmin: "last enabled administrator",
-		store.ErrNotFound:  "no longer exists",
-		errors.New("boom"): "boom",
+		store.ErrLastAdmin:        "last enabled administrator",
+		store.ErrNoAdminCanSignIn: "no administrator could sign in afterwards",
+		store.ErrNotFound:         "no longer exists",
+		errors.New("boom"):        "boom",
 	} {
 		f.accessErr = err
 		if got := b.changeAccess(ctx, "delete-user", ref(t, "local:root"), &out); got == nil || !strings.Contains(got.Error(), want) {

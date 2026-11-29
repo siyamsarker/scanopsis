@@ -370,3 +370,68 @@ func TestIntegrationAdminExportReport(t *testing.T) {
 		t.Fatalf("report.exported events = %d after failed exports, want 1", n)
 	}
 }
+
+// TestIntegrationAdminKeepsAnAdministratorWhoCanSignIn: the commands refuse
+// to disable or delete the last administrator who can sign in with a method
+// that is on. They read the methods from the saved settings, and from the
+// environment for a setting without a saved value, as the server does.
+func TestIntegrationAdminKeepsAnAdministratorWhoCanSignIn(t *testing.T) {
+	ctx := context.Background()
+	e := newAdminEnv(t)
+	e.localUser(t, "root", "the root passphrase")
+	ada, err := e.q.UpsertGitLabUser(ctx, store.UpsertGitLabUserParams{
+		GitlabIssuer: pgtype.Text{String: "https://gitlab.example.com", Valid: true},
+		GitlabUserID: pgtype.Int8{Int64: 5, Valid: true}, Username: "ada", Name: "Ada", Email: "ada@example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.q.SetUserRole(ctx, store.SetUserRoleParams{ID: ada.ID, Role: store.RoleAdmin}); err != nil {
+		t.Fatal(err)
+	}
+
+	// GitLab sign-in is off by default: root is the only way in.
+	for _, cmd := range []string{"disable-user", "delete-user"} {
+		code, out, errs := e.run(cmd, "local:root")
+		if code != 1 || out != "" || !strings.Contains(errs, "no administrator could sign in afterwards") {
+			t.Fatalf("%s root: code %d stdout %q stderr %q", cmd, code, out, errs)
+		}
+	}
+	// Disabling ada takes no way in away, and enabling is never refused.
+	for _, cmd := range []string{"disable-user", "enable-user"} {
+		if code, _, errs := e.run(cmd, "gitlab:ada"); code != 0 {
+			t.Fatalf("%s ada: code %d stderr %q", cmd, code, errs)
+		}
+	}
+
+	// GitLab sign-in set up and switched on in the environment only.
+	gitlab := map[string]string{
+		"SCANOPSIS_GITLAB_URL": "https://gitlab.example.com", "SCANOPSIS_GITLAB_CLIENT_ID": "cid",
+		"SCANOPSIS_GITLAB_CLIENT_SECRET_FILE": "/run/secrets/gitlab", "SCANOPSIS_GITLAB_LOGIN_ENABLED": "true",
+	}
+	for k, v := range gitlab {
+		e.env[k] = v
+	}
+	// A saved value wins over the environment, as in the server.
+	if _, err := e.pool.Exec(ctx, `INSERT INTO settings (key, value, source, updated_by) VALUES ('auth.gitlab_login_enabled', 'false', 'ui', 'local:root')`); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := e.run("disable-user", "local:root"); code != 1 || !strings.Contains(errs, "no administrator could sign in afterwards") {
+		t.Fatalf("switch saved off: code %d stderr %q", code, errs)
+	}
+	if _, err := e.pool.Exec(ctx, `DELETE FROM settings WHERE key = 'auth.gitlab_login_enabled'`); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := e.run("disable-user", "local:root"); code != 0 || !strings.Contains(out, "local:root was disabled") {
+		t.Fatalf("GitLab on: code %d stdout %q stderr %q", code, out, errs)
+	}
+	// An unreadable switch in the environment stops a command that needs
+	// it, but never enabling a user.
+	e.env["SCANOPSIS_GITLAB_LOGIN_ENABLED"] = "maybe"
+	if code, _, errs := e.run("enable-user", "local:root"); code != 0 {
+		t.Fatalf("enable with a bad switch: code %d stderr %q", code, errs)
+	}
+	if code, _, errs := e.run("disable-user", "gitlab:ada"); code != 1 || !strings.Contains(errs, "SCANOPSIS_GITLAB_LOGIN_ENABLED") {
+		t.Fatalf("bad switch: code %d stderr %q", code, errs)
+	}
+}

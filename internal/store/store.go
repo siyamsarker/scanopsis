@@ -40,6 +40,10 @@ var (
 	// ErrLastAdmin is returned when a change would leave no enabled
 	// administrator.
 	ErrLastAdmin = errors.New("at least one enabled administrator must remain")
+	// ErrNoAdminCanSignIn is returned when a change would leave enabled
+	// administrators, but none who can sign in with a sign-in method that
+	// is on.
+	ErrNoAdminCanSignIn = errors.New("no administrator could sign in afterwards")
 )
 
 // Pool defaults, applied unless the database URL sets the same parameter
@@ -180,20 +184,19 @@ func MigrateLogged(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) er
 	return nil
 }
 
-// SetUserRole changes a user's role. It refuses to demote the last enabled
-// administrator, holding row locks on the enabled administrators so that
-// concurrent demotions cannot both succeed.
-func SetUserRole(ctx context.Context, pool *pgxpool.Pool, id int64, role string) (User, error) {
+// SetUserRole changes a user's role. Demoting refuses the last enabled
+// administrator, and the last one who can sign in with a method that
+// methods reports as on (see guardLastAdmin); promoting is never refused.
+func SetUserRole(ctx context.Context, pool *pgxpool.Pool, id int64, role string, methods SignInCheck) (User, error) {
 	var out User
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := New(tx)
-		admins, err := q.LockAdmins(ctx)
-		if err != nil {
-			return err
+		if role != RoleAdmin {
+			if err := guardLastAdmin(ctx, q, id, methods); err != nil {
+				return err
+			}
 		}
-		if role != RoleAdmin && len(admins) == 1 && admins[0] == id {
-			return ErrLastAdmin
-		}
+		var err error
 		out, err = q.SetUserRole(ctx, SetUserRoleParams{ID: id, Role: role})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound

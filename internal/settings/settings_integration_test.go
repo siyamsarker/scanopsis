@@ -8,10 +8,12 @@ package settings
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -344,7 +346,7 @@ func TestIntegrationGuardWaitsForConcurrentDemotion(t *testing.T) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	held := store.New(tx)
-	if _, err := held.LockAdmins(ctx); err != nil {
+	if _, err := held.LockSignInAdmins(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := held.SetUserRole(ctx, store.SetUserRoleParams{ID: root.ID, Role: store.RoleViewer}); err != nil {
@@ -394,5 +396,68 @@ func TestIntegrationGuardWaitsForConcurrentDemotion(t *testing.T) {
 	}
 	if !e.svc.Current().GitLabEnabled() {
 		t.Error("GitLab sign-in was switched off")
+	}
+}
+
+// TestIntegrationSettingsAndUserChangesRace runs a settings save that turns
+// GitLab sign-in off against a demotion of the only local administrator,
+// both allowed on their own: at most one of them may succeed, or nobody
+// could sign in as an administrator. The demotion goes through the server's
+// way (the sign-in methods held from the settings service) and through the
+// command line's way (the methods read from the settings rows in its own
+// transaction).
+func TestIntegrationSettingsAndUserChangesRace(t *testing.T) {
+	ctx := context.Background()
+	e := newGuardEnv(t)
+	root := e.localAdmin(t, "root")
+	e.gitlabAdmin(t, "ada", 5)
+	fromRows := func(ctx context.Context, q *store.Queries) (store.SignInMethods, error) {
+		rows, err := q.ListSettings(ctx)
+		if err != nil {
+			return store.SignInMethods{}, err
+		}
+		return SignInFromRows(rows, func(string) string { return "" })
+	}
+	for round := range 20 {
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		var saveFields map[string]string
+		var saveErr, demoteErr error
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			saveFields, saveErr = e.svc.update(ctx, map[string]any{"auth.gitlab_login_enabled": false}, "local:root")
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			if round%2 == 0 {
+				demoteErr = e.svc.HoldSignIn(func(m store.SignInMethods) error {
+					_, err := store.SetUserRole(ctx, e.pool, root.ID, store.RoleViewer, store.Methods(m))
+					return err
+				})
+			} else {
+				_, demoteErr = store.SetUserRole(ctx, e.pool, root.ID, store.RoleViewer, fromRows)
+			}
+		}()
+		close(start)
+		wg.Wait()
+		if saveErr != nil || (demoteErr != nil && !errors.Is(demoteErr, store.ErrNoAdminCanSignIn)) {
+			t.Fatalf("round %d: save %v, demote %v", round, saveErr, demoteErr)
+		}
+		saved, demoted := len(saveFields) == 0, demoteErr == nil
+		if saved == demoted {
+			t.Fatalf("round %d: saved %v (%v), demoted %v (%v); want exactly one", round, saved, saveFields, demoted, demoteErr)
+		}
+		// Put both back.
+		if saved {
+			e.mustSave(t, map[string]any{"auth.gitlab_login_enabled": true})
+		}
+		if demoted {
+			if _, err := e.q.SetUserRole(ctx, store.SetUserRoleParams{ID: root.ID, Role: store.RoleAdmin}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

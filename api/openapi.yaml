@@ -242,7 +242,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: No such user., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "409": { description: "The change would leave no enabled administrator (code last_admin), or disables the caller's own account (code own_account).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "The change would leave no enabled administrator (code last_admin), or none who can sign in with a sign-in method that is on (code no_admin_can_sign_in), or disables the caller's own account (code own_account).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { $ref: "#/components/responses/Busy" }
     delete:
       tags: [users]
@@ -262,7 +262,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: No such user., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "409": { description: "The user is the last enabled administrator (code last_admin), or the caller (code own_account).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "The user is the last enabled administrator (code last_admin), or the last one who can sign in with a sign-in method that is on (code no_admin_can_sign_in), or the caller (code own_account).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
         "503": { $ref: "#/components/responses/Busy" }
   /api/v1/setup:

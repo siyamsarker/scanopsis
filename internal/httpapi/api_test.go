@@ -431,6 +431,11 @@ func TestUpdateUserStoreErrors(t *testing.T) {
 	if msg != "At least one enabled administrator must remain. Promote or enable another administrator first." {
 		t.Fatalf("message = %q", msg)
 	}
+	e.users.setErr = store.ErrNoAdminCanSignIn
+	msg = assertError(t, e.do("PATCH", "/api/v1/users/1", "admin", `{"role":"viewer"}`), 409, "no_admin_can_sign_in").Message
+	if msg != "No administrator could sign in afterwards. Make another account that can sign in an administrator first." {
+		t.Fatalf("message = %q", msg)
+	}
 	e.users.setErr = store.ErrNotFound // deleted between read and write
 	assertError(t, e.do("PATCH", "/api/v1/users/1", "admin", `{"role":"viewer"}`), 404, "not_found")
 	e.users.setErr = errors.New("boom")
@@ -614,6 +619,9 @@ func TestDisableAndDeleteRefuseOwnAccountAndLastAdmin(t *testing.T) {
 	e.users.setErr = store.ErrLastAdmin
 	assertError(t, e.do("PATCH", "/api/v1/users/2", "admin", `{"disabled":true}`), 409, "last_admin")
 	assertError(t, e.do("DELETE", "/api/v1/users/2", "admin", ""), 409, "last_admin")
+	e.users.setErr = store.ErrNoAdminCanSignIn
+	assertError(t, e.do("PATCH", "/api/v1/users/2", "admin", `{"disabled":true}`), 409, "no_admin_can_sign_in")
+	assertError(t, e.do("DELETE", "/api/v1/users/2", "admin", ""), 409, "no_admin_can_sign_in")
 	e.users.setErr = errors.New("boom")
 	assertError(t, e.do("DELETE", "/api/v1/users/2", "admin", ""), 500, "internal_error")
 	assertError(t, e.do("DELETE", "/api/v1/users/x", "admin", ""), 400, "invalid_request")

@@ -24,6 +24,7 @@ import (
 	"github.com/siyamsarker/scanopsis/internal/audit"
 	"github.com/siyamsarker/scanopsis/internal/auth"
 	"github.com/siyamsarker/scanopsis/internal/ingest"
+	"github.com/siyamsarker/scanopsis/internal/settings"
 	"github.com/siyamsarker/scanopsis/internal/store"
 )
 
@@ -193,17 +194,33 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 		},
 		resetMFA: func(ctx context.Context, id int64) error { return store.ResetMFA(ctx, pool, id) },
 		setDisabled: func(ctx context.Context, id int64, disabled bool) (store.User, error) {
-			return store.SetUserDisabled(ctx, pool, id, disabled)
+			return store.SetUserDisabled(ctx, pool, id, disabled, signInFromSettings(getenv))
 		},
-		deleteUser: func(ctx context.Context, id int64) (store.User, error) { return store.DeleteUser(ctx, pool, id) },
-		rawReport:  q.ScanRawReport,
-		audit:      audit.New(q, slog.New(slog.NewTextHandler(stderr, nil))),
+		deleteUser: func(ctx context.Context, id int64) (store.User, error) {
+			return store.DeleteUser(ctx, pool, id, signInFromSettings(getenv))
+		},
+		rawReport: q.ScanRawReport,
+		audit:     audit.New(q, slog.New(slog.NewTextHandler(stderr, nil))),
 	}
 	if err := exec(ctx, b, stdout); err != nil {
 		_, _ = fmt.Fprintf(stderr, "scanopsis admin: %s\n", describeAdminError(err))
 		return 1
 	}
 	return 0
+}
+
+// signInFromSettings reads the sign-in methods as the server would have them:
+// the saved settings, read in the transaction of the change once the
+// administrators are locked, so a settings change saved meanwhile counts,
+// and the environment for a setting without a saved value.
+func signInFromSettings(getenv func(string) string) store.SignInCheck {
+	return func(ctx context.Context, q *store.Queries) (store.SignInMethods, error) {
+		rows, err := q.ListSettings(ctx)
+		if err != nil {
+			return store.SignInMethods{}, fmt.Errorf("read the settings: %w", err)
+		}
+		return settings.SignInFromRows(rows, getenv)
+	}
 }
 
 func usageError(stderr io.Writer, msg string) int {
@@ -380,6 +397,8 @@ func (b *adminBackend) changeAccess(ctx context.Context, cmd string, ref account
 	switch {
 	case errors.Is(err, store.ErrLastAdmin):
 		return fmt.Errorf("%s is the last enabled administrator; enable or promote another administrator first", accountName(user))
+	case errors.Is(err, store.ErrNoAdminCanSignIn):
+		return fmt.Errorf("no administrator could sign in afterwards: %s is the last administrator who can sign in with a sign-in method that is on; make another account that can sign in an administrator first", accountName(user))
 	case errors.Is(err, store.ErrNotFound):
 		return fmt.Errorf("the account %s no longer exists", accountName(user))
 	case err != nil:

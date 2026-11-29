@@ -300,34 +300,6 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 	return items, nil
 }
 
-const lockAdmins = `-- name: LockAdmins :many
-SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL FOR UPDATE
-`
-
-// LockAdmins locks the enabled administrators and returns their ids. A
-// concurrent change that disables or demotes one of them waits, and the rows
-// are checked again afterwards, so two such changes cannot both remove the
-// last one.
-func (q *Queries) LockAdmins(ctx context.Context) ([]int64, error) {
-	rows, err := q.db.Query(ctx, lockAdmins)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockSignInAdmins = `-- name: LockSignInAdmins :many
 SELECT id, source FROM users WHERE role = 'admin' AND disabled_at IS NULL FOR UPDATE
 `
@@ -338,9 +310,11 @@ type LockSignInAdminsRow struct {
 }
 
 // LockSignInAdmins locks the enabled administrators and returns how each one
-// signs in. A settings change that turns a sign-in method off checks, in the
-// same transaction, that one of them can still sign in afterwards; a
-// concurrent change that disables or demotes one of them waits.
+// signs in. A change that disables, demotes or deletes a user, and a settings
+// change that turns a sign-in method off, run it first in their transaction
+// and check that an administrator who can sign in remains. A concurrent
+// change of the same rows waits, and the rows are checked again afterwards,
+// so two such changes cannot both remove the last one.
 func (q *Queries) LockSignInAdmins(ctx context.Context) ([]LockSignInAdminsRow, error) {
 	rows, err := q.db.Query(ctx, lockSignInAdmins)
 	if err != nil {

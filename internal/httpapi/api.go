@@ -354,6 +354,8 @@ func (s *server) userError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusNotFound, "not_found", "No such user.")
 	case errors.Is(err, store.ErrLastAdmin):
 		writeError(w, http.StatusConflict, "last_admin", "At least one enabled administrator must remain. Promote or enable another administrator first.")
+	case errors.Is(err, store.ErrNoAdminCanSignIn):
+		writeError(w, http.StatusConflict, "no_admin_can_sign_in", "No administrator could sign in afterwards. Make another account that can sign in an administrator first.")
 	default:
 		s.internalError(w, r, "cannot update user", err)
 	}

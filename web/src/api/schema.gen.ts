@@ -2531,7 +2531,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The user is the last enabled administrator (code last_admin), or the caller (code own_account). */
+            /** @description The user is the last enabled administrator (code last_admin), or the last one who can sign in with a sign-in method that is on (code no_admin_can_sign_in), or the caller (code own_account). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2587,7 +2587,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The change would leave no enabled administrator (code last_admin), or disables the caller's own account (code own_account). */
+            /** @description The change would leave no enabled administrator (code last_admin), or none who can sign in with a sign-in method that is on (code no_admin_can_sign_in), or disables the caller's own account (code own_account). */
             409: {
                 headers: {
                     [name: string]: unknown;

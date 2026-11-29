@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1493,5 +1494,92 @@ func TestSignInAdminGuardStoreFailure(t *testing.T) {
 	}
 	if !reflect.DeepEqual(e.svc.Current(), before) {
 		t.Error("a failed update changed the settings")
+	}
+}
+
+func TestSignInFromRows(t *testing.T) {
+	row := func(key, value string) store.Setting {
+		return store.Setting{Key: key, Value: []byte(value), Source: SourceUI}
+	}
+	secret := store.Setting{Key: KeyGitLabClientSecret, SecretEnc: []byte{1, 2, 3}, Source: SourceUI}
+	gitlabRows := []store.Setting{row(KeyGitLabURL, `"https://gitlab.example.com"`), row(KeyGitLabClientID, `"cid"`), secret}
+	gitlabEnv := map[string]string{
+		"SCANOPSIS_GITLAB_URL": "https://gitlab.example.com", "SCANOPSIS_GITLAB_CLIENT_ID": "cid",
+		"SCANOPSIS_GITLAB_CLIENT_SECRET": "s",
+	}
+	with := func(m map[string]string, kv ...string) map[string]string {
+		out := map[string]string{}
+		for k, v := range m {
+			out[k] = v
+		}
+		for i := 0; i < len(kv); i += 2 {
+			out[kv[i]] = kv[i+1]
+		}
+		return out
+	}
+	tests := []struct {
+		name string
+		rows []store.Setting
+		env  map[string]string
+		want store.SignInMethods
+	}{
+		{"defaults", nil, nil, store.SignInMethods{Local: true}},
+		{"gitlab rows without the switch", gitlabRows, nil, store.SignInMethods{Local: true}},
+		{"gitlab rows and the switch", append(slices.Clone(gitlabRows), row(KeyGitLabLoginEnabled, "true")), nil,
+			store.SignInMethods{Local: true, GitLab: true}},
+		{"local off saved", append(slices.Clone(gitlabRows), row(KeyGitLabLoginEnabled, "true"), row(KeyLocalLoginEnabled, "false")), nil,
+			store.SignInMethods{GitLab: true}},
+		{"gitlab from the environment", nil, with(gitlabEnv, "SCANOPSIS_GITLAB_LOGIN_ENABLED", "true"),
+			store.SignInMethods{Local: true, GitLab: true}},
+		{"secret from a file", nil, with(gitlabEnv, "SCANOPSIS_GITLAB_CLIENT_SECRET", "", "SCANOPSIS_GITLAB_CLIENT_SECRET_FILE", "/run/s",
+			"SCANOPSIS_GITLAB_LOGIN_ENABLED", "1"), store.SignInMethods{Local: true, GitLab: true}},
+		{"local off from the environment", nil, map[string]string{"SCANOPSIS_LOCAL_LOGIN_ENABLED": " false "}, store.SignInMethods{}},
+		{"a saved switch wins", []store.Setting{row(KeyGitLabLoginEnabled, "false")}, with(gitlabEnv, "SCANOPSIS_GITLAB_LOGIN_ENABLED", "true"),
+			store.SignInMethods{Local: true}},
+		{"a saved empty URL wins", []store.Setting{row(KeyGitLabURL, `""`)}, with(gitlabEnv, "SCANOPSIS_GITLAB_LOGIN_ENABLED", "true"),
+			store.SignInMethods{Local: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SignInFromRows(tt.rows, func(k string) string { return tt.env[k] })
+			if err != nil || got != tt.want {
+				t.Fatalf("SignInFromRows = %+v, %v; want %+v", got, err, tt.want)
+			}
+		})
+	}
+	if _, err := SignInFromRows(nil, func(k string) string {
+		return map[string]string{"SCANOPSIS_GITLAB_LOGIN_ENABLED": "maybe"}[k]
+	}); err == nil || !strings.Contains(err.Error(), "SCANOPSIS_GITLAB_LOGIN_ENABLED must be true or false") {
+		t.Errorf("bad variable: %v", err)
+	}
+	if _, err := SignInFromRows([]store.Setting{row(KeyLocalLoginEnabled, `"yes"`)}, func(string) string { return "" }); err == nil ||
+		!strings.Contains(err.Error(), KeyLocalLoginEnabled) {
+		t.Errorf("bad row: %v", err)
+	}
+}
+
+func TestHoldSignIn(t *testing.T) {
+	e := newEnv(t, gitlabSeeds())
+	got := store.SignInMethods{}
+	saved := make(chan int, 1)
+	err := e.svc.HoldSignIn(func(m store.SignInMethods) error {
+		got = m
+		// A settings change waits until the held decision is made.
+		go func() {
+			code, _ := e.patch(t, `{"auth.gitlab_login_enabled":false}`)
+			saved <- code
+		}()
+		select {
+		case <-saved:
+			t.Error("a settings change was saved while the sign-in methods were held")
+		case <-time.After(100 * time.Millisecond):
+		}
+		return errors.New("refused")
+	})
+	if err == nil || err.Error() != "refused" || got != (store.SignInMethods{Local: true, GitLab: true}) {
+		t.Fatalf("HoldSignIn = %v, methods %+v", err, got)
+	}
+	if code := <-saved; code != 200 || e.svc.Current().GitLabEnabled() {
+		t.Fatalf("the change after the hold: %d", code)
 	}
 }

@@ -46,7 +46,7 @@ func TestDisableEnableDeleteUser(t *testing.T) {
 	}
 
 	// Disable: the session ends at once and no new one is valid.
-	d, err := store.SetUserDisabled(ctx, pool, v.ID, true)
+	d, err := store.SetUserDisabled(ctx, pool, v.ID, true, bothOn)
 	if err != nil || !d.DisabledAt.Valid {
 		t.Fatalf("disable: %+v, %v", d, err)
 	}
@@ -60,7 +60,7 @@ func TestDisableEnableDeleteUser(t *testing.T) {
 		t.Fatal("a disabled user's session is valid")
 	}
 	// Disabling again keeps the first time.
-	again, err := store.SetUserDisabled(ctx, pool, v.ID, true)
+	again, err := store.SetUserDisabled(ctx, pool, v.ID, true, bothOn)
 	if err != nil || !again.DisabledAt.Time.Equal(d.DisabledAt.Time) {
 		t.Fatalf("disable twice: %v -> %v, %v", d.DisabledAt.Time, again.DisabledAt.Time, err)
 	}
@@ -72,7 +72,7 @@ func TestDisableEnableDeleteUser(t *testing.T) {
 	}
 
 	// Enable: sessions work again.
-	e, err := store.SetUserDisabled(ctx, pool, v.ID, false)
+	e, err := store.SetUserDisabled(ctx, pool, v.ID, false, bothOn)
 	if err != nil || e.DisabledAt.Valid {
 		t.Fatalf("enable: %+v, %v", e, err)
 	}
@@ -84,7 +84,7 @@ func TestDisableEnableDeleteUser(t *testing.T) {
 	}
 
 	// Delete: sessions and recovery codes go, the audit log stays.
-	del, err := store.DeleteUser(ctx, pool, v.ID)
+	del, err := store.DeleteUser(ctx, pool, v.ID, bothOn)
 	if err != nil || del.ID != v.ID || del.Username != "vic" {
 		t.Fatalf("delete: %+v, %v", del, err)
 	}
@@ -98,10 +98,10 @@ func TestDisableEnableDeleteUser(t *testing.T) {
 			t.Errorf("%s = %d, want %d", query, n, want)
 		}
 	}
-	if _, err := store.DeleteUser(ctx, pool, v.ID); !errors.Is(err, store.ErrNotFound) {
+	if _, err := store.DeleteUser(ctx, pool, v.ID, bothOn); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("delete again: %v", err)
 	}
-	if _, err := store.SetUserDisabled(ctx, pool, v.ID, true); !errors.Is(err, store.ErrNotFound) {
+	if _, err := store.SetUserDisabled(ctx, pool, v.ID, true, bothOn); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("disable unknown: %v", err)
 	}
 	if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1 AND disabled_at IS NULL", admin.ID); n != 1 {
@@ -117,30 +117,30 @@ func TestLastEnabledAdministratorIsKept(t *testing.T) {
 	a := mustLocal(t, q, "a", "admin")
 	b := mustLocal(t, q, "b", "admin")
 
-	if _, err := store.SetUserDisabled(ctx, pool, a.ID, true); err != nil {
+	if _, err := store.SetUserDisabled(ctx, pool, a.ID, true, bothOn); err != nil {
 		t.Fatal(err)
 	}
 	// b is now the only enabled administrator.
-	if _, err := store.SetUserDisabled(ctx, pool, b.ID, true); !errors.Is(err, store.ErrLastAdmin) {
+	if _, err := store.SetUserDisabled(ctx, pool, b.ID, true, bothOn); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("disable the last enabled admin: %v", err)
 	}
-	if _, err := store.SetUserRole(ctx, pool, b.ID, store.RoleViewer); !errors.Is(err, store.ErrLastAdmin) {
+	if _, err := store.SetUserRole(ctx, pool, b.ID, store.RoleViewer, bothOn); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("demote the last enabled admin: %v", err)
 	}
-	if _, err := store.DeleteUser(ctx, pool, b.ID); !errors.Is(err, store.ErrLastAdmin) {
+	if _, err := store.DeleteUser(ctx, pool, b.ID, bothOn); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("delete the last enabled admin: %v", err)
 	}
 	// A disabled administrator can be demoted or deleted.
-	if _, err := store.SetUserRole(ctx, pool, a.ID, store.RoleViewer); err != nil {
+	if _, err := store.SetUserRole(ctx, pool, a.ID, store.RoleViewer, bothOn); err != nil {
 		t.Fatalf("demote a disabled admin: %v", err)
 	}
-	if _, err := store.SetUserRole(ctx, pool, a.ID, store.RoleAdmin); err != nil {
+	if _, err := store.SetUserRole(ctx, pool, a.ID, store.RoleAdmin, bothOn); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SetUserDisabled(ctx, pool, a.ID, false); err != nil {
+	if _, err := store.SetUserDisabled(ctx, pool, a.ID, false, bothOn); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DeleteUser(ctx, pool, b.ID); err != nil {
+	if _, err := store.DeleteUser(ctx, pool, b.ID, bothOn); err != nil {
 		t.Fatalf("delete with another enabled admin: %v", err)
 	}
 }
@@ -163,13 +163,13 @@ func TestConcurrentDisablingKeepsOneAdministrator(t *testing.T) {
 				defer wg.Done()
 				<-start
 				if round%2 == 0 {
-					_, errs[i] = store.SetUserDisabled(ctx, pool, id, true)
+					_, errs[i] = store.SetUserDisabled(ctx, pool, id, true, bothOn)
 				} else {
 					// One disables, the other is demoted.
 					if i == 0 {
-						_, errs[i] = store.SetUserDisabled(ctx, pool, id, true)
+						_, errs[i] = store.SetUserDisabled(ctx, pool, id, true, bothOn)
 					} else {
-						_, errs[i] = store.SetUserRole(ctx, pool, id, store.RoleViewer)
+						_, errs[i] = store.SetUserRole(ctx, pool, id, store.RoleViewer, bothOn)
 					}
 				}
 			}()
@@ -191,10 +191,10 @@ func TestConcurrentDisablingKeepsOneAdministrator(t *testing.T) {
 			t.Fatalf("round %d: %d enabled admins, want 1", round, n)
 		}
 		for _, id := range []int64{a.ID, b.ID} {
-			if _, err := store.SetUserRole(ctx, pool, id, store.RoleAdmin); err != nil {
+			if _, err := store.SetUserRole(ctx, pool, id, store.RoleAdmin, bothOn); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.SetUserDisabled(ctx, pool, id, false); err != nil {
+			if _, err := store.SetUserDisabled(ctx, pool, id, false, bothOn); err != nil {
 				t.Fatal(err)
 			}
 		}
