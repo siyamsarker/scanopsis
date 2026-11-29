@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/siyamsarker/scanopsis/internal/audit"
 	"github.com/siyamsarker/scanopsis/internal/auth"
 	"github.com/siyamsarker/scanopsis/internal/store"
@@ -52,6 +54,9 @@ type userJSON struct {
 	DisabledAt  *time.Time `json:"disabled_at"`
 	// MFAEnrolled reports a confirmed TOTP enrolment.
 	MFAEnrolled bool `json:"mfa_enrolled"`
+	// Pending marks a GitLab user an administrator added who has not
+	// signed in yet.
+	Pending bool `json:"pending"`
 }
 
 type meJSON struct {
@@ -68,7 +73,7 @@ type userPage struct {
 func toUser(u store.User) userJSON {
 	out := userJSON{
 		ID: u.ID, Source: u.Source, Username: u.Username, Name: u.Name, Email: u.Email,
-		Role: u.Role, CreatedAt: u.CreatedAt.Time, MFAEnrolled: u.TotpEnabledAt.Valid,
+		Role: u.Role, CreatedAt: u.CreatedAt.Time, MFAEnrolled: u.TotpEnabledAt.Valid, Pending: u.Pending(),
 	}
 	if u.LastLoginAt.Valid {
 		t := u.LastLoginAt.Time
@@ -245,6 +250,22 @@ func actorName(r *http.Request) (*auth.Principal, string) {
 	return p, p.Source + ":" + p.Username
 }
 
+// decodeStrict reads one JSON object of at most maxPatchBody bytes into v,
+// refusing unknown fields and anything after the object.
+func decodeStrict(w http.ResponseWriter, r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPatchBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if extra := dec.Decode(&struct{}{}); !errors.Is(extra, io.EOF) {
+		return errors.New("trailing data")
+	}
+	return nil
+}
+
+func validRole(role string) bool { return role == store.RoleAdmin || role == store.RoleViewer }
+
 func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 	id, ok := userID(w, r)
 	if !ok {
@@ -253,20 +274,15 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Role     *string `json:"role"`
 		Disabled *bool   `json:"disabled"`
+		Name     *string `json:"name"`
+		Email    *string `json:"email"`
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPatchBody))
-	dec.DisallowUnknownFields()
-	err := dec.Decode(&body)
-	if err == nil {
-		// Reject anything after the object.
-		if extra := dec.Decode(&struct{}{}); !errors.Is(extra, io.EOF) {
-			err = errors.New("trailing data")
-		}
-	}
-	if err != nil || (body.Role == nil && body.Disabled == nil) ||
-		(body.Role != nil && *body.Role != store.RoleAdmin && *body.Role != store.RoleViewer) {
+	err := decodeStrict(w, r, &body)
+	if err != nil || (body.Role == nil && body.Disabled == nil && body.Name == nil && body.Email == nil) ||
+		(body.Role != nil && !validRole(*body.Role)) {
 		writeError(w, http.StatusBadRequest, "invalid_request",
-			`The body must be a JSON object with "role" ("admin" or "viewer"), "disabled" (true or false), or both.`)
+			`The body must be a JSON object with "role" ("admin" or "viewer"), "disabled" (true or false), `+
+				`"name" or "email" (strings, local accounts only), or several of them.`)
 		return
 	}
 	actor, name := actorName(r)
@@ -279,6 +295,26 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.userError(w, r, err)
 		return
+	}
+	// The name and e-mail are checked before anything is saved.
+	profile := body.Name != nil || body.Email != nil
+	newName, newEmail := before.Name, before.Email
+	if profile {
+		if before.Source != auth.SourceLocal {
+			writeError(w, http.StatusBadRequest, "gitlab_account", "GitLab provides the name and e-mail address of a GitLab user.")
+			return
+		}
+		if body.Name != nil {
+			newName = *body.Name
+		}
+		if body.Email != nil {
+			newEmail = *body.Email
+		}
+		var msg string
+		if newName, newEmail, msg = auth.CleanProfile(newName, newEmail); msg != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", msg)
+			return
+		}
 	}
 	updated := before
 	if body.Role != nil {
@@ -303,7 +339,163 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 			"user_id": updated.ID, "username": updated.Username, "source": updated.Source,
 		})
 	}
+	if profile && (newName != before.Name || newEmail != before.Email) {
+		if updated, err = s.Users.SetUserProfile(r.Context(), id, newName, newEmail); err != nil {
+			s.userError(w, r, err)
+			return
+		}
+		var changes []map[string]any
+		if newName != before.Name {
+			changes = append(changes, map[string]any{"field": "name", "from": before.Name, "to": newName})
+		}
+		if newEmail != before.Email {
+			changes = append(changes, map[string]any{"field": "email", "from": before.Email, "to": newEmail})
+		}
+		s.Audit.Record(r.Context(), name, audit.ActionUserUpdated, map[string]any{
+			"user_id": updated.ID, "username": updated.Username, "source": updated.Source, "changes": changes,
+		})
+	}
 	writeJSON(w, http.StatusOK, toUser(updated))
+}
+
+// withPassword is a user with a temporary password, which is in this
+// response only: it is never stored, logged or audited.
+type withPassword struct {
+	User              userJSON `json:"user"`
+	TemporaryPassword *string  `json:"temporary_password"`
+}
+
+// tempPassword returns a new temporary password and its hash, answering
+// the request itself on failure.
+func (s *server) tempPassword(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+	temp, err := auth.TempPassword()
+	if err != nil {
+		s.internalError(w, r, "cannot generate a temporary password", err)
+		return "", "", false
+	}
+	hash, err := auth.HashPassword(r.Context(), temp)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		writeError(w, http.StatusServiceUnavailable, "busy", "The server is busy. Try again in a moment.")
+		return "", "", false
+	}
+	if err != nil {
+		s.internalError(w, r, "cannot hash a temporary password", err)
+		return "", "", false
+	}
+	return temp, hash, true
+}
+
+func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Source   *string `json:"source"`
+		Username *string `json:"username"`
+		Role     *string `json:"role"`
+		Name     *string `json:"name"`
+		Email    *string `json:"email"`
+	}
+	err := decodeStrict(w, r, &body)
+	if err != nil || body.Source == nil || (*body.Source != auth.SourceLocal && *body.Source != auth.SourceGitLab) ||
+		body.Username == nil || (body.Role != nil && !validRole(*body.Role)) {
+		writeError(w, http.StatusBadRequest, "invalid_request",
+			`The body must be a JSON object with "source" ("local" or "gitlab"), "username", and optionally `+
+				`"role" ("admin" or "viewer", viewer by default) and, for a local account, "name" and "email".`)
+		return
+	}
+	username, role := *body.Username, store.RoleViewer
+	if body.Role != nil {
+		role = *body.Role
+	}
+	if msg := auth.CheckUsername(username); msg != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", msg)
+		return
+	}
+	_, actor := actorName(r)
+	var (
+		user store.User
+		temp *string
+	)
+	if *body.Source == auth.SourceGitLab {
+		if body.Name != nil || body.Email != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "GitLab provides the name and e-mail address of a GitLab user. Leave them out.")
+			return
+		}
+		user, err = s.Users.CreateGitLabUser(r.Context(), username, role)
+		switch {
+		case errors.Is(err, ErrNoGitLabURL):
+			writeError(w, http.StatusConflict, "gitlab_not_configured", "Save the GitLab URL on the Settings page before adding GitLab users.")
+			return
+		case errors.Is(err, store.ErrUsernameTaken):
+			writeError(w, http.StatusConflict, "username_taken", fmt.Sprintf("A GitLab user named %q was already added or has signed in.", username))
+			return
+		case err != nil:
+			s.internalError(w, r, "cannot add a GitLab user", err)
+			return
+		}
+	} else {
+		var name, email, msg string
+		if body.Name != nil {
+			name = *body.Name
+		}
+		if body.Email != nil {
+			email = *body.Email
+		}
+		if name, email, msg = auth.CleanProfile(name, email); msg != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", msg)
+			return
+		}
+		password, hash, ok := s.tempPassword(w, r)
+		if !ok {
+			return
+		}
+		user, err = s.Users.CreateLocalUser(r.Context(), store.CreateLocalUserParams{
+			Username: username, Role: role, Name: name, Email: email,
+			PasswordHash: pgtype.Text{String: hash, Valid: true}, MustChangePassword: true,
+		})
+		switch {
+		case errors.Is(err, store.ErrUsernameTaken):
+			writeError(w, http.StatusConflict, "username_taken", fmt.Sprintf("A local account named %q already exists.", username))
+			return
+		case err != nil:
+			s.internalError(w, r, "cannot create a local account", err)
+			return
+		}
+		temp = &password
+	}
+	s.Audit.Record(r.Context(), actor, audit.ActionUserCreated, map[string]any{
+		"user_id": user.ID, "username": user.Username, "source": user.Source, "role": user.Role,
+	})
+	writeJSON(w, http.StatusCreated, withPassword{User: toUser(user), TemporaryPassword: temp})
+}
+
+func (s *server) resetPassword(w http.ResponseWriter, r *http.Request) {
+	id, ok := userID(w, r)
+	if !ok {
+		return
+	}
+	actor, name := actorName(r)
+	if actor.UserID == id {
+		writeError(w, http.StatusConflict, "own_account", "Change your own password on the Account page.")
+		return
+	}
+	u, err := s.Users.GetUser(r.Context(), id)
+	if err != nil {
+		s.userError(w, r, err)
+		return
+	}
+	if u.Source != auth.SourceLocal {
+		writeError(w, http.StatusBadRequest, "gitlab_account", "GitLab users sign in with GitLab and have no password in Scanopsis.")
+		return
+	}
+	temp, hash, ok := s.tempPassword(w, r)
+	if !ok {
+		return
+	}
+	if u, err = s.Users.ResetPassword(r.Context(), id, hash); err != nil {
+		s.userError(w, r, err)
+		return
+	}
+	s.Audit.Record(r.Context(), name, audit.ActionPasswordReset, map[string]any{"user_id": u.ID, "username": u.Username})
+	writeJSON(w, http.StatusOK, withPassword{User: toUser(u), TemporaryPassword: &temp})
 }
 
 func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {

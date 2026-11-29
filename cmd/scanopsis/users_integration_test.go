@@ -6,10 +6,16 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/pquerna/otp/totp"
 
 	"github.com/siyamsarker/scanopsis/internal/testutil/fakegitlab"
 )
@@ -132,7 +138,7 @@ func TestIntegrationGitLabSignUpSwitch(t *testing.T) {
 	if got := e.signIn(carol); got != "/" {
 		t.Fatalf("sign-up on: %q", got)
 	}
-	if u := e.user("carol"); u == nil || u["role"] != "viewer" || u["source"] != "gitlab" {
+	if u := e.user("carol"); u == nil || u["role"] != "viewer" || u["source"] != "gitlab" || u["pending"] != false {
 		t.Fatalf("carol = %v", u)
 	}
 
@@ -146,5 +152,110 @@ func TestIntegrationGitLabSignUpSwitch(t *testing.T) {
 	// carol has an account now: she signs in whatever the switch says.
 	if got := e.signIn(carol); got != "/" {
 		t.Fatalf("carol again: %q", got)
+	}
+}
+
+// TestIntegrationAddLocalUser adds a local account on the running server
+// and signs in with its temporary password: two-factor enrolment and the
+// password change come first. A reset password signs the account out.
+func TestIntegrationAddLocalUser(t *testing.T) {
+	admin, base := bootAdmin(t)
+	code, created := admin.do("POST", "/api/v1/users", map[string]any{
+		"source": "local", "username": "alice", "name": "Alice Example", "email": "alice@example.com",
+	})
+	user, _ := created["user"].(map[string]any)
+	temp, _ := created["temporary_password"].(string)
+	if code != 201 || user["role"] != "viewer" || user["pending"] != false || len(temp) != 20 {
+		t.Fatalf("create = %d %v", code, created)
+	}
+	id := strconv.FormatInt(int64(user["id"].(float64)), 10)
+
+	alice := &client{t: t, base: base}
+	if code, body := alice.do("POST", "/api/v1/auth/local/login", map[string]string{"username": "alice", "password": temp}); code != 204 {
+		t.Fatalf("sign-in = %d %v", code, body)
+	}
+	if code, me := alice.do("GET", "/api/v1/me", nil); code != 200 || me["must_change_password"] != true || me["mfa_enrolled"] != false {
+		t.Fatalf("me = %d %v", code, me)
+	}
+	if code, body := alice.do("GET", "/api/v1/portfolio", nil); code != 403 || errCode(body) != "mfa_enrollment_required" {
+		t.Fatalf("before enrolment = %d %v", code, body)
+	}
+	_, enr := alice.do("POST", "/api/v1/auth/mfa/enrollment", nil)
+	otp, err := totp.GenerateCode(enr["secret"].(string), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, body := alice.do("POST", "/api/v1/auth/mfa/enrollment/confirm", map[string]string{"code": otp}); code != 200 {
+		t.Fatalf("confirm = %d %v", code, body)
+	}
+	if code, body := alice.do("GET", "/api/v1/portfolio", nil); code != 403 || errCode(body) != "password_change_required" {
+		t.Fatalf("before the password change = %d %v", code, body)
+	}
+	if code, body := alice.do("POST", "/api/v1/me/password", map[string]string{"current_password": temp, "new_password": "alice's own long password"}); code != 204 {
+		t.Fatalf("password change = %d %v", code, body)
+	}
+	if code, body := alice.do("GET", "/api/v1/portfolio", nil); code != 200 {
+		t.Fatalf("after the password change = %d %v", code, body)
+	}
+
+	// A reset gives a new temporary password and signs alice out.
+	code, reset := admin.do("POST", "/api/v1/users/"+id+"/password", nil)
+	temp2, _ := reset["temporary_password"].(string)
+	if code != 200 || len(temp2) != 20 || temp2 == temp {
+		t.Fatalf("reset = %d %v", code, reset)
+	}
+	if code, _ := alice.do("GET", "/api/v1/me", nil); code != 401 {
+		t.Fatalf("alice still signed in: %d", code)
+	}
+	again := &client{t: t, base: base}
+	if code, _ := again.do("POST", "/api/v1/auth/local/login", map[string]string{"username": "alice", "password": "alice's own long password"}); code != 401 {
+		t.Fatalf("old password = %d", code)
+	}
+	if code, _ := again.do("POST", "/api/v1/auth/local/login", map[string]string{"username": "alice", "password": temp2}); code != 204 {
+		t.Fatalf("new temporary password = %d", code)
+	}
+
+	// The name and e-mail, and the audit log, which never holds a password.
+	if code, body := admin.do("PATCH", "/api/v1/users/"+id, map[string]any{"name": "Alice E.", "email": ""}); code != 200 || body["name"] != "Alice E." || body["email"] != "" {
+		t.Fatalf("edit = %d %v", code, body)
+	}
+	code, page := admin.do("GET", "/api/v1/admin/audit", nil)
+	raw, _ := json.Marshal(page)
+	for _, want := range []string{"user.created", "user.password_reset", "user.updated"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("audit lacks %s", want)
+		}
+	}
+	if code != 200 || strings.Contains(string(raw), temp) || strings.Contains(string(raw), temp2) {
+		t.Fatalf("audit = %d, or holds a temporary password", code)
+	}
+	if code, body := admin.do("POST", "/api/v1/users", map[string]any{"source": "local", "username": "alice"}); code != 409 || errCode(body) != "username_taken" {
+		t.Fatalf("duplicate = %d %v", code, body)
+	}
+}
+
+// TestIntegrationAddGitLabUser: a GitLab user an administrator added is tied
+// to the account at the first sign-in, in any letter case, and keeps the
+// role the administrator chose, while GitLab sign-up is off.
+func TestIntegrationAddGitLabUser(t *testing.T) {
+	e := newGitLabEnv(t)
+	code, created := e.admin.do("POST", "/api/v1/users", map[string]any{"source": "gitlab", "username": "Erin", "role": "admin"})
+	if user, _ := created["user"].(map[string]any); code != 201 || user["pending"] != true || created["temporary_password"] != nil {
+		t.Fatalf("add = %d %v", code, created)
+	}
+	if code, body := e.admin.do("POST", "/api/v1/users", map[string]any{"source": "gitlab", "username": "erin"}); code != 409 || errCode(body) != "username_taken" {
+		t.Fatalf("duplicate = %d %v", code, body)
+	}
+	erin := fakegitlab.User{ID: 31, Username: "erin", Name: "Erin Example", Email: "erin@example.com"}
+	if got := e.signIn(erin); got != "/" {
+		t.Fatalf("sign-in = %q", got)
+	}
+	u := e.user("erin")
+	if u == nil || u["pending"] != false || u["role"] != "admin" || u["name"] != "Erin Example" || u["last_login_at"] == nil {
+		t.Fatalf("erin = %v", u)
+	}
+	// Someone else who takes the name later is not erin.
+	if got := e.signIn(fakegitlab.User{ID: 32, Username: "erin"}); got != "/login?error=not_added" {
+		t.Fatalf("another erin = %q", got)
 	}
 }

@@ -7,6 +7,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -39,7 +40,21 @@ type UserStore interface {
 	SetUserDisabled(ctx context.Context, id int64, disabled bool) (store.User, error)
 	// DeleteUser wraps store.DeleteUser.
 	DeleteUser(ctx context.Context, id int64) (store.User, error)
+	// CreateLocalUser wraps store.CreateLocalUser.
+	CreateLocalUser(ctx context.Context, arg store.CreateLocalUserParams) (store.User, error)
+	// CreateGitLabUser adds a GitLab user, by username, for the GitLab URL
+	// saved in the settings (see store.CreatePendingGitLabUser). It
+	// returns ErrNoGitLabURL when no GitLab URL is saved.
+	CreateGitLabUser(ctx context.Context, username, role string) (store.User, error)
+	// ResetPassword wraps store.ResetPassword.
+	ResetPassword(ctx context.Context, id int64, hash string) (store.User, error)
+	// SetUserProfile wraps store.SetUserProfile.
+	SetUserProfile(ctx context.Context, id int64, name, email string) (store.User, error)
 }
+
+// ErrNoGitLabURL is returned by UserStore.CreateGitLabUser when no GitLab
+// URL is saved.
+var ErrNoGitLabURL = errors.New("no GitLab URL is saved")
 
 // Pinger checks that the database is reachable. The readiness probe uses it;
 // it should not compete with request traffic for pooled connections (see
@@ -213,6 +228,8 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/restore/status", s.feature("getRestoreStatus")},
 		{"DELETE", "/api/v1/users/{id}/mfa", s.requireAdmin(http.HandlerFunc(s.resetMFA))},
 		{"GET", "/api/v1/users", s.requireAdmin(http.HandlerFunc(s.listUsers))},
+		{"POST", "/api/v1/users", s.requireAdmin(http.HandlerFunc(s.createUser))},
+		{"POST", "/api/v1/users/{id}/password", s.requireAdmin(http.HandlerFunc(s.resetPassword))},
 		{"PATCH", "/api/v1/users/{id}", s.requireAdmin(http.HandlerFunc(s.updateUser))},
 		{"DELETE", "/api/v1/users/{id}", s.requireAdmin(http.HandlerFunc(s.deleteUser))},
 	}

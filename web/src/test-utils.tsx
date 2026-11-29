@@ -104,6 +104,7 @@ export function makeUser(overrides: Partial<Me> = {}): Me {
     last_login_at: '2026-11-18T10:00:00Z',
     disabled_at: null,
     mfa_enrolled: true,
+    pending: false,
     mfa_verified: true,
     must_change_password: false,
     ...overrides,

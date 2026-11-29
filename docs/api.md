@@ -644,7 +644,7 @@ Responses:
 
 Change the password of the signed-in local user.
 
-Required after a password reset from the command line. Allowed for a session whose second factor is verified. Other sessions of the user are signed out.
+Required after a password reset, and for a new local account, whose password is temporary. Allowed for a session whose second factor is verified. Other sessions of the user are signed out.
 
 - Operation ID: `changePassword`
 - Authentication: Session
@@ -1433,11 +1433,35 @@ Responses:
 | 403 | The signed-in user lacks the required role. | `application/json` [Error](#error) |
 | 503 | The server is serving as many requests as it can and none became free within a few seconds (code busy). Nothing was done; retry after the number of seconds in Retry-After. | `application/json` [Error](#error) |
 
+### `POST /api/v1/users`
+
+Add a person (admin only).
+
+A local account gets a temporary password, which is in this response only: it is not stored, logged or audited, and the response is not cached. The person must change it, and set up two-factor authentication, at the first sign-in. The username follows the rules of the setup page (1 to 200 bytes, no control characters) and must not be taken by another local account (letter case counts, as at sign-in). A GitLab user is added by GitLab username, for the GitLab URL saved in the settings, and waits (pending) until the first sign-in: the first GitLab user of that GitLab instance to sign in with that username, in any letter case, is tied to the account for good and gets the role chosen here. GitLab provides the name and e-mail address. A GitLab user of the same instance with that username, waiting or signed in, in any letter case, is refused. Every new account is a viewer unless role says otherwise. Recorded in the audit log as user.created.
+
+- Operation ID: `createUser`
+- Authentication: Session, admin
+
+Request body (required):
+
+- `application/json`: [UserCreate](#usercreate)
+
+Responses:
+
+| Status | Description | Body |
+|---|---|---|
+| 201 | Added. temporary_password is set for a local account and null for a GitLab user. | `application/json` [UserWithPassword](#userwithpassword) |
+| 400 | Invalid request body, username, name or e-mail address, or a name or e-mail address for a GitLab user (code invalid_request). | `application/json` [Error](#error) |
+| 401 | No valid session. | `application/json` [Error](#error) |
+| 403 | The signed-in user lacks the required role. | `application/json` [Error](#error) |
+| 409 | The username is taken (code username_taken), or a GitLab user was to be added while no GitLab URL is saved (code gitlab_not_configured). | `application/json` [Error](#error) |
+| 503 | The server is serving as many requests as it can and none became free within a few seconds (code busy). Nothing was done; retry after the number of seconds in Retry-After. | `application/json` [Error](#error) |
+
 ### `PATCH /api/v1/users/{id}`
 
-Change a user's role, or disable or enable the user (admin only).
+Change a user's role, name or e-mail address, or disable or enable the user (admin only).
 
-Disabling refuses every sign-in of the user (local and GitLab) and ends all of the user's sessions; enabling restores access. Recorded in the audit log as user.role_changed, user.disabled or user.enabled. Administrators cannot disable their own account, and the last enabled administrator can be neither disabled nor demoted.
+Disabling refuses every sign-in of the user (local and GitLab) and ends all of the user's sessions; enabling restores access. The name and e-mail address can be changed for local accounts only; GitLab provides those of a GitLab user. Recorded in the audit log as user.role_changed, user.disabled, user.enabled or user.updated. Administrators cannot disable their own account, and the last enabled administrator can be neither disabled nor demoted. A GitLab user who has not signed in yet is not counted as an administrator who can sign in, and changing one is never refused.
 
 - Operation ID: `updateUser`
 - Authentication: Session, admin
@@ -1457,7 +1481,7 @@ Responses:
 | Status | Description | Body |
 |---|---|---|
 | 200 | Updated user. | `application/json` [User](#user) |
-| 400 | Invalid request body. | `application/json` [Error](#error) |
+| 400 | Invalid request body, name or e-mail address (code invalid_request), or a name or e-mail address for a GitLab user (code gitlab_account). | `application/json` [Error](#error) |
 | 401 | No valid session. | `application/json` [Error](#error) |
 | 403 | The signed-in user lacks the required role. | `application/json` [Error](#error) |
 | 404 | No such user. | `application/json` [Error](#error) |
@@ -1468,7 +1492,7 @@ Responses:
 
 Delete a user (admin only).
 
-Removes the user with their sessions and recovery codes. Audit events keep the name they were recorded with. Recorded as user.deleted. A GitLab user who signs in again afterwards comes back as a new viewer; disable the user instead to keep them out. Administrators cannot delete their own account or the last enabled administrator.
+Removes the user with their sessions and recovery codes. Audit events keep the name they were recorded with. Recorded as user.deleted. A GitLab user who signs in again afterwards comes back as a new viewer while GitLab sign-up is on; disable the user instead to keep them out. Administrators cannot delete their own account or the last enabled administrator.
 
 - Operation ID: `deleteUser`
 - Authentication: Session, admin
@@ -1515,6 +1539,33 @@ Responses:
 | 401 | No valid session. | `application/json` [Error](#error) |
 | 403 | The signed-in user lacks the required role. | `application/json` [Error](#error) |
 | 404 | No such user. | `application/json` [Error](#error) |
+| 503 | The server is serving as many requests as it can and none became free within a few seconds (code busy). Nothing was done; retry after the number of seconds in Retry-After. | `application/json` [Error](#error) |
+
+### `POST /api/v1/users/{id}/password`
+
+Give a local account a new temporary password (admin only).
+
+The temporary password is in this response only, as when the account is created. The account is signed out everywhere and must change the password at the next sign-in; its two-factor setup stays. Not for your own account (change it on the Account page) or a GitLab user. Recorded in the audit log as user.password_reset.
+
+- Operation ID: `resetUserPassword`
+- Authentication: Session, admin
+
+Parameters:
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| `id` | path | yes | integer (int64) |  |
+
+Responses:
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | The new temporary password. | `application/json` [UserWithPassword](#userwithpassword) |
+| 400 | Invalid id (code invalid_request), or a GitLab user (code gitlab_account). | `application/json` [Error](#error) |
+| 401 | No valid session. | `application/json` [Error](#error) |
+| 403 | The signed-in user lacks the required role. | `application/json` [Error](#error) |
+| 404 | No such user. | `application/json` [Error](#error) |
+| 409 | Your own account (code own_account). | `application/json` [Error](#error) |
 | 503 | The server is serving as many requests as it can and none became free within a few seconds (code busy). Nothing was done; retry after the number of seconds in Retry-After. | `application/json` [Error](#error) |
 
 ### `GET /api/v1/version`
@@ -1749,6 +1800,7 @@ Type: [User](#user) + object
 | `mfa_verified` | boolean | yes | This session has passed the second factor. |
 | `must_change_password` | boolean | yes |  |
 | `name` | string | yes |  |
+| `pending` | boolean | yes | A GitLab user an administrator added who has not signed in yet; the account is tied to the GitLab user at the first sign-in. |
 | `role` | [Role](#role) | yes |  |
 | `source` | string (one of `gitlab`, `local`) | yes |  |
 | `username` | string | yes |  |
@@ -2399,9 +2451,22 @@ Type: object
 | `last_login_at` | string or null (date-time) | yes |  |
 | `mfa_enrolled` | boolean | yes | The user has a confirmed TOTP enrolment. |
 | `name` | string | yes |  |
+| `pending` | boolean | yes | A GitLab user an administrator added who has not signed in yet; the account is tied to the GitLab user at the first sign-in. |
 | `role` | [Role](#role) | yes |  |
 | `source` | string (one of `gitlab`, `local`) | yes |  |
 | `username` | string | yes |  |
+
+### UserCreate
+
+Type: object
+
+| Property | Type | Required | Description |
+|---|---|---|---|
+| `email` | string (maxLength 254) | no | Local accounts only: empty, or one @ with text on both sides and no spaces. Spaces around it are removed. |
+| `name` | string (maxLength 200) | no | Local accounts only. Spaces around it are removed. |
+| `role` | [Role](#role) | no |  |
+| `source` | string (one of `local`, `gitlab`) | yes |  |
+| `username` | string (minLength 1, maxLength 200) | yes | The local username, or the GitLab username (in any letter case). |
 
 ### UserPage
 
@@ -2419,7 +2484,18 @@ Type: object
 | Property | Type | Required | Description |
 |---|---|---|---|
 | `disabled` | boolean | no | true disables the user and ends their sessions; false enables the user. |
+| `email` | string (maxLength 254) | no | Local accounts only: empty, or one @ with text on both sides and no spaces. |
+| `name` | string (maxLength 200) | no | Local accounts only. Spaces around it are removed. |
 | `role` | [Role](#role) | no |  |
+
+### UserWithPassword
+
+Type: object
+
+| Property | Type | Required | Description |
+|---|---|---|---|
+| `temporary_password` | string or null | yes | The temporary password of a local account, shown only in this response; null for a GitLab user. |
+| `user` | [User](#user) | yes |  |
 
 ### Version
 

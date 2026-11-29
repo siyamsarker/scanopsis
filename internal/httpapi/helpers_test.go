@@ -64,6 +64,92 @@ type fakeUsers struct {
 	resetErr   error
 	resetIDs   []int64
 	lastParams store.ListUsersParams
+	// gitlabURL is the saved GitLab URL that GitLab users are added for.
+	gitlabURL string
+	// createErr fails both kinds of new accounts.
+	createErr error
+	// hashes are the password hashes set by a create or a reset, by user.
+	hashes map[int64]string
+}
+
+func (f *fakeUsers) nextID() int64 {
+	var n int64
+	for _, u := range f.users {
+		n = max(n, u.ID)
+	}
+	return n + 1
+}
+
+func (f *fakeUsers) CreateLocalUser(_ context.Context, arg store.CreateLocalUserParams) (store.User, error) {
+	if f.createErr != nil {
+		return store.User{}, f.createErr
+	}
+	for _, u := range f.users {
+		if u.Source == "local" && u.Username == arg.Username {
+			return store.User{}, store.ErrUsernameTaken
+		}
+	}
+	u := store.User{
+		ID: f.nextID(), Source: "local", Username: arg.Username, Role: arg.Role, Name: arg.Name, Email: arg.Email,
+		PasswordHash: arg.PasswordHash, MustChangePassword: arg.MustChangePassword,
+		CreatedAt: pgtype.Timestamptz{Time: testTime, Valid: true},
+	}
+	f.users = append(f.users, u)
+	f.setHash(u.ID, arg.PasswordHash.String)
+	return u, nil
+}
+
+func (f *fakeUsers) CreateGitLabUser(_ context.Context, username, role string) (store.User, error) {
+	if f.createErr != nil {
+		return store.User{}, f.createErr
+	}
+	if f.gitlabURL == "" {
+		return store.User{}, ErrNoGitLabURL
+	}
+	for _, u := range f.users {
+		if u.Source == "gitlab" && strings.EqualFold(u.Username, username) {
+			return store.User{}, store.ErrUsernameTaken
+		}
+	}
+	u := store.User{
+		ID: f.nextID(), Source: "gitlab", Username: username, Role: role,
+		GitlabIssuer: pgtype.Text{String: f.gitlabURL, Valid: true},
+		CreatedAt:    pgtype.Timestamptz{Time: testTime, Valid: true},
+	}
+	f.users = append(f.users, u)
+	return u, nil
+}
+
+func (f *fakeUsers) setHash(id int64, hash string) {
+	if f.hashes == nil {
+		f.hashes = map[int64]string{}
+	}
+	f.hashes[id] = hash
+}
+
+func (f *fakeUsers) ResetPassword(_ context.Context, id int64, hash string) (store.User, error) {
+	if f.setErr != nil {
+		return store.User{}, f.setErr
+	}
+	i, ok := f.find(id)
+	if !ok || f.users[i].Source != "local" {
+		return store.User{}, store.ErrNotFound
+	}
+	f.users[i].MustChangePassword = true
+	f.setHash(id, hash)
+	return f.users[i], nil
+}
+
+func (f *fakeUsers) SetUserProfile(_ context.Context, id int64, name, email string) (store.User, error) {
+	if f.setErr != nil {
+		return store.User{}, f.setErr
+	}
+	i, ok := f.find(id)
+	if !ok || f.users[i].Source != "local" {
+		return store.User{}, store.ErrNotFound
+	}
+	f.users[i].Name, f.users[i].Email = name, email
+	return f.users[i], nil
 }
 
 func (f *fakeUsers) ListUsers(_ context.Context, arg store.ListUsersParams) ([]store.User, error) {
@@ -167,7 +253,7 @@ var testTime = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 
 func testUser(id int64, username, role string) store.User {
 	return store.User{
-		ID: id, Source: "gitlab", Username: username, Name: strings.ToUpper(username),
+		ID: id, Source: "gitlab", GitlabUserID: pgtype.Int8{Int64: 100 + id, Valid: true}, Username: username, Name: strings.ToUpper(username),
 		Email: username + "@example.com", Role: role,
 		CreatedAt: pgtype.Timestamptz{Time: testTime, Valid: true},
 	}

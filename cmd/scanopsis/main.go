@@ -454,6 +454,28 @@ func (u userStore) DeleteUser(ctx context.Context, id int64) (out store.User, er
 	return out, err
 }
 
+func (u userStore) CreateLocalUser(ctx context.Context, arg store.CreateLocalUserParams) (store.User, error) {
+	return store.CreateLocalUser(ctx, u.pool, arg)
+}
+
+// CreateGitLabUser adds a GitLab user for the GitLab URL saved now: the URL
+// GitLab sign-in uses as the issuer.
+func (u userStore) CreateGitLabUser(ctx context.Context, username, role string) (store.User, error) {
+	issuer := u.conf.Current().GitLabURL
+	if issuer == "" {
+		return store.User{}, httpapi.ErrNoGitLabURL
+	}
+	return store.CreatePendingGitLabUser(ctx, u.pool, issuer, username, role)
+}
+
+func (u userStore) ResetPassword(ctx context.Context, id int64, hash string) (store.User, error) {
+	return store.ResetPassword(ctx, u.pool, id, hash)
+}
+
+func (u userStore) SetUserProfile(ctx context.Context, id int64, name, email string) (store.User, error) {
+	return store.SetUserProfile(ctx, u.pool, id, name, email)
+}
+
 // expiredSessionRemover is the part of *auth.Sessions the clean-up loop uses.
 type expiredSessionRemover interface {
 	RemoveExpired(ctx context.Context) (int64, error)

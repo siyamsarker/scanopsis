@@ -55,6 +55,10 @@ var rbacRoutes = []struct {
 		"401:unauthenticated", "403:mfa_enrollment_required", "403:mfa_required", "403:password_change_required", "204", "204"}},
 	{"GET", "/api/v1/users", "", [6]string{
 		"401:unauthenticated", "403:mfa_enrollment_required", "403:mfa_required", "403:password_change_required", "403:forbidden", "200"}},
+	{"POST", "/api/v1/users", `{"source":"local","username":"zoe"}`, [6]string{
+		"401:unauthenticated", "403:mfa_enrollment_required", "403:mfa_required", "403:password_change_required", "403:forbidden", "201"}},
+	{"POST", "/api/v1/users/3/password", "", [6]string{
+		"401:unauthenticated", "403:mfa_enrollment_required", "403:mfa_required", "403:password_change_required", "403:forbidden", "400:gitlab_account"}},
 	{"PATCH", "/api/v1/users/3", `{"role":"viewer"}`, [6]string{
 		"401:unauthenticated", "403:mfa_enrollment_required", "403:mfa_required", "403:password_change_required", "403:forbidden", "200"}},
 	{"DELETE", "/api/v1/users/3", "", [6]string{
@@ -303,7 +307,7 @@ func TestMe(t *testing.T) {
 	rec := e.do("GET", "/api/v1/me", "viewer", "")
 	want := `{"id":2,"source":"gitlab","username":"vera","name":"VERA","email":"vera@example.com","role":"viewer",` +
 		`"created_at":"2026-03-01T12:00:00Z","last_login_at":"2026-03-01T12:00:00Z","disabled_at":null,` +
-		`"mfa_enrolled":true,"mfa_verified":true,"must_change_password":false}` + "\n"
+		`"mfa_enrolled":true,"pending":false,"mfa_verified":true,"must_change_password":false}` + "\n"
 	if rec.Code != 200 || rec.Body.String() != want {
 		t.Fatalf("me = %d %s", rec.Code, rec.Body.String())
 	}
@@ -408,7 +412,7 @@ func TestUpdateUserValidation(t *testing.T) {
 		{"neither role nor disabled", "/api/v1/users/3", `{}`},
 		{"disabled not a boolean", "/api/v1/users/3", `{"disabled":"yes"}`},
 		{"null disabled", "/api/v1/users/3", `{"disabled":null}`},
-		{"unknown field", "/api/v1/users/3", `{"role":"admin","name":"x"}`},
+		{"unknown field", "/api/v1/users/3", `{"role":"admin","nickname":"x"}`},
 		{"trailing data", "/api/v1/users/3", `{"role":"admin"}{"role":"viewer"}`},
 		{"oversized", "/api/v1/users/3", `{"role":"admin","pad":"` + strings.Repeat("a", 9<<10) + `"}`},
 	}

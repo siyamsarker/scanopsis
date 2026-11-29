@@ -28,6 +28,10 @@ const (
 	ActionSetupCompleted  = "setup.completed"
 	ActionPasswordChanged = "user.password_changed"
 	ActionPasswordReset   = "user.password_reset"
+	// ActionUserUpdated: an administrator changed the name or e-mail of a
+	// local account. The detail has "user_id", "username", "source" and
+	// "changes", one {"field", "from", "to"} per changed field.
+	ActionUserUpdated = "user.updated"
 
 	// An administrator disabled, enabled or deleted a user. The detail has
 	// "user_id", "username" and "source".

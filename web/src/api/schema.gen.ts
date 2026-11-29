@@ -194,7 +194,52 @@ export interface paths {
         /** List users (admin only), ordered by id. */
         get: operations["listUsers"];
         put?: never;
-        post?: never;
+        /**
+         * Add a person (admin only).
+         * @description A local account gets a temporary password, which is in this
+         *     response only: it is not stored, logged or audited, and the response
+         *     is not cached. The person must change it, and set up two-factor
+         *     authentication, at the first sign-in. The username follows the rules
+         *     of the setup page (1 to 200 bytes, no control characters) and must
+         *     not be taken by another local account (letter case counts, as at
+         *     sign-in).
+         *
+         *     A GitLab user is added by GitLab username, for the GitLab URL saved
+         *     in the settings, and waits (pending) until the first sign-in: the
+         *     first GitLab user of that GitLab instance to sign in with that
+         *     username, in any letter case, is tied to the account for good and
+         *     gets the role chosen here. GitLab provides the name and e-mail
+         *     address. A GitLab user of the same instance with that username,
+         *     waiting or signed in, in any letter case, is refused.
+         *
+         *     Every new account is a viewer unless role says otherwise. Recorded
+         *     in the audit log as user.created.
+         */
+        post: operations["createUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a local account a new temporary password (admin only).
+         * @description The temporary password is in this response only, as when the account
+         *     is created. The account is signed out everywhere and must change the
+         *     password at the next sign-in; its two-factor setup stays. Not for
+         *     your own account (change it on the Account page) or a GitLab user.
+         *     Recorded in the audit log as user.password_reset.
+         */
+        post: operations["resetUserPassword"];
         delete?: never;
         options?: never;
         head?: never;
@@ -215,20 +260,25 @@ export interface paths {
          * Delete a user (admin only).
          * @description Removes the user with their sessions and recovery codes. Audit events
          *     keep the name they were recorded with. Recorded as user.deleted. A
-         *     GitLab user who signs in again afterwards comes back as a new viewer;
-         *     disable the user instead to keep them out. Administrators cannot
-         *     delete their own account or the last enabled administrator.
+         *     GitLab user who signs in again afterwards comes back as a new viewer
+         *     while GitLab sign-up is on; disable the user instead to keep them
+         *     out. Administrators cannot delete their own account or the last
+         *     enabled administrator.
          */
         delete: operations["deleteUser"];
         options?: never;
         head?: never;
         /**
-         * Change a user's role, or disable or enable the user (admin only).
+         * Change a user's role, name or e-mail address, or disable or enable the user (admin only).
          * @description Disabling refuses every sign-in of the user (local and GitLab) and
-         *     ends all of the user's sessions; enabling restores access. Recorded in
-         *     the audit log as user.role_changed, user.disabled or user.enabled.
+         *     ends all of the user's sessions; enabling restores access. The name
+         *     and e-mail address can be changed for local accounts only; GitLab
+         *     provides those of a GitLab user. Recorded in the audit log as
+         *     user.role_changed, user.disabled, user.enabled or user.updated.
          *     Administrators cannot disable their own account, and the last enabled
-         *     administrator can be neither disabled nor demoted.
+         *     administrator can be neither disabled nor demoted. A GitLab user who
+         *     has not signed in yet is not counted as an administrator who can
+         *     sign in, and changing one is never refused.
          */
         patch: operations["updateUser"];
         trace?: never;
@@ -325,9 +375,9 @@ export interface paths {
         put?: never;
         /**
          * Change the password of the signed-in local user.
-         * @description Required after a password reset from the command line. Allowed for a
-         *     session whose second factor is verified. Other sessions of the user are
-         *     signed out.
+         * @description Required after a password reset, and for a new local account, whose
+         *     password is temporary. Allowed for a session whose second factor is
+         *     verified. Other sessions of the user are signed out.
          */
         post: operations["changePassword"];
         delete?: never;
@@ -1232,6 +1282,24 @@ export interface components {
             disabled_at: string | null;
             /** @description The user has a confirmed TOTP enrolment. */
             mfa_enrolled: boolean;
+            /** @description A GitLab user an administrator added who has not signed in yet; the account is tied to the GitLab user at the first sign-in. */
+            pending: boolean;
+        };
+        UserCreate: {
+            /** @enum {string} */
+            source: "local" | "gitlab";
+            /** @description The local username, or the GitLab username (in any letter case). */
+            username: string;
+            role?: components["schemas"]["Role"];
+            /** @description Local accounts only. Spaces around it are removed. */
+            name?: string;
+            /** @description Local accounts only: empty, or one @ with text on both sides and no spaces. Spaces around it are removed. */
+            email?: string;
+        };
+        UserWithPassword: {
+            user: components["schemas"]["User"];
+            /** @description The temporary password of a local account, shown only in this response; null for a GitLab user. */
+            temporary_password: string | null;
         };
         UserPage: {
             items: components["schemas"]["User"][];
@@ -1245,6 +1313,10 @@ export interface components {
             role?: components["schemas"]["Role"];
             /** @description true disables the user and ends their sessions; false enables the user. */
             disabled?: boolean;
+            /** @description Local accounts only. Spaces around it are removed. */
+            name?: string;
+            /** @description Local accounts only: empty, or one @ with text on both sides and no spaces. */
+            email?: string;
         };
         /** @enum {string} */
         Role: "admin" | "viewer";
@@ -2500,6 +2572,103 @@ export interface operations {
             503: components["responses"]["Busy"];
         };
     };
+    createUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserCreate"];
+            };
+        };
+        responses: {
+            /** @description Added. temporary_password is set for a local account and null for a GitLab user. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserWithPassword"];
+                };
+            };
+            /** @description Invalid request body, username, name or e-mail address, or a name or e-mail address for a GitLab user (code invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The username is taken (code username_taken), or a GitLab user was to be added while no GitLab URL is saved (code gitlab_not_configured). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Busy"];
+        };
+    };
+    resetUserPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new temporary password. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserWithPassword"];
+                };
+            };
+            /** @description Invalid id (code invalid_request), or a GitLab user (code gitlab_account). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Your own account (code own_account). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Busy"];
+        };
+    };
     deleteUser: {
         parameters: {
             query?: never;
@@ -2574,7 +2743,7 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
-            /** @description Invalid request body. */
+            /** @description Invalid request body, name or e-mail address (code invalid_request), or a name or e-mail address for a GitLab user (code gitlab_account). */
             400: {
                 headers: {
                     [name: string]: unknown;
