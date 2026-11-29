@@ -16,10 +16,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
-	"strings"
 	"sync"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -198,7 +195,7 @@ func (s *Setup) complete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "invalid_setup_token", "The setup token is wrong. Copy it from the server log written at start.")
 		return
 	}
-	if msg := checkUsername(username); msg != "" {
+	if msg := CheckUsername(username); msg != "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", msg)
 		return
 	}
@@ -244,18 +241,6 @@ func (s *Setup) complete(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// checkUsername returns a message for a username that is not 1 to 200 bytes
-// of valid text without control characters, or "".
-func checkUsername(username string) string {
-	if username == "" || len(username) > maxUsernameBytes {
-		return "The username must be 1 to 200 bytes long."
-	}
-	if !utf8.ValidString(username) || strings.ContainsFunc(username, unicode.IsControl) {
-		return "The username must not contain control characters."
-	}
-	return ""
 }
 
 // decodeBody reads one JSON object of at most 8 KiB from the request into v,

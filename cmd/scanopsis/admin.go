@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -86,12 +85,9 @@ An account is written one of these ways:
 Exit status: 0 on success, 1 on failure, 2 on a usage error.
 `
 
-// tempPasswordAlphabet has no look-alike characters (0/O, 1/l/I).
 const (
-	tempPasswordAlphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"
-	tempPasswordLength   = 20
-	actorCLI             = "cli"
-	actionMFAReset       = "mfa.reset"
+	actorCLI       = "cli"
+	actionMFAReset = "mfa.reset"
 )
 
 // adminBackend is what the commands need from the database; runAdmin builds
@@ -209,19 +205,8 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 			return q.ListGitLabUsersByGitLabID(ctx, pgtype.Int8{Int64: gitlabID, Valid: true})
 		},
 		setPassword: func(ctx context.Context, id int64, hash string) error {
-			return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-				tq := store.New(tx)
-				err := tq.SetPassword(ctx, store.SetPasswordParams{
-					ID: id, PasswordHash: pgtype.Text{String: hash, Valid: true}, MustChange: true,
-				})
-				if err != nil {
-					return err
-				}
-				if err := tq.ResetMFAFailures(ctx, id); err != nil {
-					return err
-				}
-				return tq.DeleteUserSessions(ctx, id)
-			})
+			_, err := store.ResetPassword(ctx, pool, id, hash)
+			return err
 		},
 		resetMFA: func(ctx context.Context, id int64) error { return store.ResetMFA(ctx, pool, id) },
 		setDisabled: func(ctx context.Context, id int64, disabled bool, force *store.Forced) (store.User, error) {
@@ -346,7 +331,7 @@ func (b *adminBackend) resetPassword(ctx context.Context, username string, stdou
 	if err != nil {
 		return fmt.Errorf("look up the account: %w", err)
 	}
-	temp, err := newTempPassword()
+	temp, err := auth.TempPassword()
 	if err != nil {
 		return err
 	}
@@ -568,23 +553,4 @@ func ambiguous(ref accountRef, users []store.User) error {
 		fmt.Fprintf(&b, "\n  %s (%s, GitLab %s)", alt, accountName(u), u.GitlabIssuer.String)
 	}
 	return errors.New(b.String())
-}
-
-// newTempPassword returns tempPasswordLength characters from
-// tempPasswordAlphabet, drawn without modulo bias.
-func newTempPassword() (string, error) {
-	const limit = 256 - 256%len(tempPasswordAlphabet) // bytes at or above this are rejected
-	out := make([]byte, 0, tempPasswordLength)
-	buf := make([]byte, 2*tempPasswordLength)
-	for len(out) < tempPasswordLength {
-		if _, err := rand.Read(buf); err != nil {
-			return "", fmt.Errorf("generate the password: %w", err)
-		}
-		for _, c := range buf {
-			if int(c) < limit && len(out) < tempPasswordLength {
-				out = append(out, tempPasswordAlphabet[int(c)%len(tempPasswordAlphabet)])
-			}
-		}
-	}
-	return string(out), nil
 }

@@ -238,38 +238,6 @@ func writeFile(t *testing.T, dir, name, content string) string {
 	return p
 }
 
-func TestNewTempPassword(t *testing.T) {
-	seen := map[string]bool{}
-	counts := map[rune]int{}
-	for range 500 {
-		p, err := newTempPassword()
-		if err != nil || len(p) != 20 {
-			t.Fatalf("password %q, %v", p, err)
-		}
-		for _, c := range p {
-			if !strings.ContainsRune(tempPasswordAlphabet, c) {
-				t.Fatalf("%q contains %q outside the alphabet", p, c)
-			}
-			counts[c]++
-		}
-		if seen[p] {
-			t.Fatalf("duplicate password %q", p)
-		}
-		seen[p] = true
-		if err := auth.CheckPassword(p, "admin"); err != nil {
-			t.Fatalf("%q fails the password policy: %v", p, err)
-		}
-	}
-	if len(counts) != len(tempPasswordAlphabet) {
-		t.Fatalf("%d distinct characters in 10000 draws; want all %d", len(counts), len(tempPasswordAlphabet))
-	}
-	for _, bad := range "0O1lI" {
-		if strings.ContainsRune(tempPasswordAlphabet, bad) {
-			t.Fatalf("alphabet contains the look-alike %q", bad)
-		}
-	}
-}
-
 func TestParseAccount(t *testing.T) {
 	for in, want := range map[string]accountRef{
 		"gitlab:ada:lovelace": {kind: "gitlab", name: "ada:lovelace"},
