@@ -86,8 +86,9 @@ Settings page. See [configuration](../configuration.md).
 
 GitLab sign-in stays off until an administrator switches it on, also when the
 GitLab URL, the Application ID and the secret are set. Installations upgraded
-from 0.4.x that already had GitLab sign-in set up keep it on, and so does a
-restored 0.4.x backup that had it set up.
+from an earlier version that already had GitLab sign-in set up keep it on, and
+so does a restored backup of an earlier version that had it set up. There the
+upgrade saved the switch, and the page shows it as saved by system.
 
 1. In **Settings**, section **Sign-in**, turn **GitLab accounts**
    (`auth.gitlab_login_enabled`) on.
@@ -99,8 +100,10 @@ in the GitLab URL, Application ID and Application secret in the GitLab
 section."
 
 Instead of the switch, you can set `SCANOPSIS_GITLAB_LOGIN_ENABLED=true` in
-the environment. Like the other seeds, it applies only while the switch was
-never saved on the Settings page.
+the environment. Like the other seeds, it applies only while the switch has no
+saved value: not after a save on the Settings page, and not on an installation
+where the upgrade saved it. Reset the switch on the Settings page to let the
+variable apply.
 
 ## Step 4. Check that it works
 
@@ -191,6 +194,9 @@ What happens:
 
 - New GitLab sign-ins are refused at once. The sign-in page no longer shows
   **Sign in with GitLab**, and `/api/v1/auth/methods` shows `"gitlab":false`.
+- Someone who started a GitLab sign-in just before comes back from GitLab to
+  the sign-in page, which says "GitLab sign-in is turned off. Use a local
+  account instead."
 - People already signed in with GitLab stay signed in until their session
   ends. To sign someone out now, select **Disable user** in their actions menu
   on the **Users** page.
@@ -241,6 +247,7 @@ A line looks like this:
 | `group_not_allowed` | Your GitLab account is not in a group that may use Scanopsis. Ask an administrator to add your group. | The user is in none of the allowed groups. | Check in GitLab that the user is a member of a listed group, directly or through a parent group. Check that the entry is the full path, with the same upper and lower case. Then ask the user to sign in again. |
 | `account_disabled` | Your account is disabled. Ask an administrator to enable it. | An administrator disabled the account in Scanopsis. | Select **Enable user** in the user's actions menu on the **Users** page, if they should have access. |
 | `login_expired` | The sign-in took too long or was started in another tab. Try again. | The browser did not send back the sign-in cookie, more than 10 minutes passed, or the user started a second sign-in in another tab. | Start again from the Scanopsis sign-in page. Open Scanopsis with exactly the host name in `SCANOPSIS_PUBLIC_URL`: another name, such as an IP address or a short name, loses the cookie. Check that the reverse proxy passes `Set-Cookie` headers. |
+| `not_enabled` | GitLab sign-in is turned off. Use a local account instead. | GitLab sign-in is off or not fully set up, for example because an administrator turned **GitLab accounts** off during the sign-in. | Sign in with a local account, or turn GitLab sign-in on, see [Step 3](#step-3-turn-gitlab-sign-in-on). |
 | `login_failed` | Sign-in with GitLab failed. Try again, and contact an administrator if it keeps failing. | Any other failure, for example a wrong application secret, GitLab unreachable during the exchange, an untrusted certificate or a wrong clock. | Read the `error` field of the log line and find it in the next table. |
 
 ### Other problems

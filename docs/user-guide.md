@@ -479,9 +479,10 @@ tour; the linked guides give the steps.
   retention. Changes apply when you save, without a restart. See the
   [configuration reference](configuration.md). In **Sign-in**, the switches
   **Local accounts** and **GitLab accounts** turn each way of signing in on or
-  off. One of them always stays on, and Scanopsis refuses a change after which
-  no enabled admin could sign in. People already signed in stay signed in
-  until their session ends.
+  off. One of them always stays on, and Scanopsis refuses a change on the
+  Settings page after which no enabled admin could sign in. That check does
+  not look at changes on the **Users** page, allowed groups or two-factor
+  sign-in. People already signed in stay signed in until their session ends.
 
 ## Common jobs
 

@@ -113,7 +113,7 @@ After a failure, the browser opens `/login?error=<code>`.
 | `login_expired`: "The sign-in took too long or was started in another tab. Try again." | The sign-in cookie is missing or older than 10 minutes, or the browser used another host name than `SCANOPSIS_PUBLIC_URL`. | Start again under exactly the public URL. Check that the proxy passes `Set-Cookie`. |
 | `login_failed`: "Sign-in with GitLab failed. ..." | Anything else: wrong client secret, GitLab unreachable, an untrusted certificate, a wrong clock. | Read the log line `GitLab sign-in failed` and its `error` field. |
 | `gitlab_unavailable`, 503: "GitLab could not be reached. Try again in a few seconds, or sign in as the local administrator." | Scanopsis could not read GitLab's OpenID Connect configuration. The log line `GitLab discovery failed` says why. | Check DNS, the route and the certificate. For a private CA, see [trust an internal certificate authority](deployment.md#trust-an-internal-certificate-authority). Scanopsis tries again 10 seconds after a failure. |
-| `not_enabled`, 404: "GitLab sign-in is not enabled on this server." | GitLab sign-in is not fully set up, or **GitLab accounts** is off on the Settings page. | Set the GitLab URL, application ID and secret, and turn **GitLab accounts** on. `curl -s <public URL>/api/v1/auth/methods` must show `"gitlab":true`. |
+| `not_enabled`: "GitLab sign-in is turned off. Use a local account instead." | GitLab sign-in is not fully set up, or **GitLab accounts** is off on the Settings page. | Set the GitLab URL, application ID and secret, and turn **GitLab accounts** on. `curl -s <public URL>/api/v1/auth/methods` must show `"gitlab":true`. |
 
 ### Two-factor codes and passwords
 
