@@ -250,6 +250,15 @@ whether local and GitLab sign-in are on from the saved settings, and from the
 environment of the container for a setting that has no saved value, as the
 server does at start.
 
+Only on the command line, `--force` makes `disable-user` or `delete-user`
+change even the last enabled administrator, or the last one who can sign in.
+Use it to [lock out a compromised
+administrator](#lock-out-a-compromised-administrator). The command first
+prints a warning that starts with `scanopsis admin: warning:` and says how to
+get an administrator back, and the audit log shows the change as "forced past
+the administrator checks". On any other account `--force` changes nothing.
+The Users page has no such option.
+
 ### When a command fails
 
 The message starts with `scanopsis admin:`.
@@ -280,7 +289,51 @@ Find your situation:
 | A GitLab user cannot sign in | See [troubleshooting](troubleshooting.md#gitlab-sign-in). Local accounts can still sign in while GitLab is down. |
 | Local sign-in is off and GitLab sign-in does not work | [Turn local sign-in on again](#turn-local-sign-in-on-again). |
 | GitLab sign-in is off and every administrator signs in with GitLab | [Turn GitLab sign-in on again](#turn-gitlab-sign-in-on-again). |
+| The account of the last administrator is compromised | [Lock out a compromised administrator](#lock-out-a-compromised-administrator). |
 | The server does not start and the log mentions `SCANOPSIS_SECRET_KEY` | See [the secret key](configuration.md#the-secret-key). |
+
+### Lock out a compromised administrator
+
+When the account of the last administrator, or of the last one who can sign
+in, is compromised, take it out at once from the command line, even though
+nobody can manage Scanopsis afterwards:
+
+```sh
+docker compose exec scanopsis /scanopsis admin disable-user --force gitlab:alice
+```
+
+```text
+scanopsis admin: warning: gitlab:alice is the last enabled administrator, so no enabled administrator is left afterwards. ...
+The account gitlab:alice was disabled and signed out everywhere.
+```
+
+Every session of the account ends at once. Then get an administrator back in
+one of these ways:
+
+- **The account was a local one and you control it again:** run
+  `enable-user local:<name>`, then
+  [`reset-password <name>`](#reset-a-password) and
+  [`reset-2fa local:<name>`](#reset-two-factor-authentication). The old
+  password and two-factor setup stop working.
+- **Another administrator exists but signs in with a method that is off:**
+  turn that method on, see [turn local sign-in on
+  again](#turn-local-sign-in-on-again) or [turn GitLab sign-in on
+  again](#turn-gitlab-sign-in-on-again), and reset that account's password
+  with `reset-password` if it is a local account.
+- **Start over with a new local administrator:** delete the compromised
+  account with `delete-user --force`, and any other administrator account,
+  disabled ones included, the same way. Once no administrator account is
+  left, restart Scanopsis:
+
+  ```sh
+  docker compose up -d --force-recreate scanopsis
+  docker compose logs scanopsis | grep setup_token
+  ```
+
+  The log shows a new setup token. Open Scanopsis: it shows the setup page,
+  where the token creates a new local administrator. The other accounts and
+  all data stay. Scanopsis makes the token only at start, so the restart is
+  needed.
 
 ### Turn local sign-in on again
 
