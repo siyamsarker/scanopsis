@@ -55,7 +55,8 @@ func (m SignInMethods) canSignIn(source string) bool {
 // warned about instead of returned.
 func guardLastAdmin(ctx context.Context, q *Queries, id int64, methods SignInCheck, force *Forced) error {
 	err := checkLastAdmin(ctx, q, id, methods)
-	if force == nil || !(errors.Is(err, ErrLastAdmin) || errors.Is(err, ErrNoAdminCanSignIn)) {
+	refused := errors.Is(err, ErrLastAdmin) || errors.Is(err, ErrNoAdminCanSignIn)
+	if force == nil || !refused {
 		return err
 	}
 	force.Bypassed = err
