@@ -36,6 +36,13 @@ read only SCANOPSIS_DATABASE_URL (or SCANOPSIS_DATABASE_URL_FILE) from the
 environment, and the server must have been started once so the schema exists.
 
 Commands:
+  create-user [--role viewer|admin] [--name <name>] [--email <address>] <username>
+      Create a local account, a viewer unless --role admin is given, with
+      the username rules of the setup page. The temporary password is
+      printed once; the user must choose a new one, and set up two-factor
+      authentication, at the first sign-in. GitLab users are added on the
+      Users page.
+
   reset-password <username>
       Set a new temporary password for a local account and sign it out
       everywhere. The temporary password is printed once; the user must
@@ -56,7 +63,8 @@ Commands:
   delete-user [--force] <account>
       Delete the account with its sessions and recovery codes. The audit log
       keeps its entries. A GitLab user who signs in again comes back as a new
-      viewer; disable the account instead to keep it out. The last enabled
+      viewer while GitLab sign-up is on; disable the account instead to keep
+      it out. The last enabled
       administrator cannot be deleted, nor the last one who can sign in with
       a sign-in method that is on, unless you add --force.
 
@@ -110,6 +118,8 @@ type adminBackend struct {
 	// is not nil, see store.Forced.
 	setDisabled func(ctx context.Context, id int64, disabled bool, force *store.Forced) (store.User, error)
 	deleteUser  func(ctx context.Context, id int64, force *store.Forced) (store.User, error)
+	// createLocal creates a local account (store.CreateLocalUser).
+	createLocal func(ctx context.Context, arg store.CreateLocalUserParams) (store.User, error)
 	audit       auth.AuditRecorder
 }
 
@@ -129,6 +139,14 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 	var err error
 	var exec func(context.Context, *adminBackend, io.Writer) error
 	switch cmd, rest := args[0], args[1:]; cmd {
+	case "create-user":
+		c, msg := parseCreateUser(rest)
+		if msg != "" {
+			return usageError(stderr, msg)
+		}
+		exec = func(ctx context.Context, b *adminBackend, out io.Writer) error {
+			return b.createUser(ctx, c, out)
+		}
 	case "reset-password":
 		if f := unknownFlag(rest); f != "" {
 			return usageError(stderr, fmt.Sprintf("unknown flag %q for %s.", f, cmd))
@@ -215,6 +233,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 		deleteUser: func(ctx context.Context, id int64, force *store.Forced) (store.User, error) {
 			return store.DeleteUser(ctx, pool, id, signInFromSettings(getenv, os.ReadFile), force)
 		},
+		createLocal: func(ctx context.Context, arg store.CreateLocalUserParams) (store.User, error) {
+			return store.CreateLocalUser(ctx, pool, arg)
+		},
 		rawReport: q.ScanRawReport,
 		audit:     audit.New(q, slog.New(slog.NewTextHandler(stderr, nil))),
 	}
@@ -242,6 +263,57 @@ func signInFromSettings(getenv func(string) string, readFile func(string) ([]byt
 		}
 		return settings.SignInFromRows(rows, seeds)
 	}
+}
+
+// createArgs are the arguments of create-user.
+type createArgs struct{ username, role, name, email string }
+
+// parseCreateUser reads the arguments of create-user and checks them as the
+// Users page does. It returns a message for the first problem, or "".
+func parseCreateUser(args []string) (createArgs, string) {
+	c := createArgs{role: store.RoleViewer}
+	values := map[string]*string{"--role": &c.role, "--name": &c.name, "--email": &c.email}
+	seen := map[string]bool{}
+	var names []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if len(a) < 2 || a[0] != '-' {
+			names = append(names, a)
+			continue
+		}
+		flag, value, inline := strings.Cut(a, "=")
+		dst, ok := values[flag]
+		if !ok {
+			return c, fmt.Sprintf("unknown flag %q for create-user; it accepts --role, --name and --email.", flag)
+		}
+		if seen[flag] {
+			return c, flag + " is given twice."
+		}
+		seen[flag] = true
+		if !inline {
+			if i+1 >= len(args) {
+				return c, flag + " needs a value."
+			}
+			i++
+			value = args[i]
+		}
+		*dst = value
+	}
+	if len(names) != 1 {
+		return c, "create-user needs exactly one argument: the username of the new local account."
+	}
+	c.username = names[0]
+	if msg := auth.CheckUsername(c.username); msg != "" {
+		return c, msg
+	}
+	if c.role != store.RoleViewer && c.role != store.RoleAdmin {
+		return c, fmt.Sprintf("--role must be viewer or admin, got %q.", c.role)
+	}
+	var msg string
+	if c.name, c.email, msg = auth.CleanProfile(c.name, c.email); msg != "" {
+		return c, msg
+	}
+	return c, ""
 }
 
 // unknownFlag returns the first argument that is written as a flag, or "".
@@ -346,6 +418,40 @@ func (b *adminBackend) resetPassword(ctx context.Context, username string, stdou
 	_, _ = fmt.Fprintf(stdout, "The temporary password for the local account %q is:\n\n%s\n\n"+
 		"It is shown only now and is not stored anywhere. The account was signed out everywhere, "+
 		"and the temporary password must be changed at the next sign-in.\n", user.Username, temp)
+	return nil
+}
+
+// createUser creates a local account with a temporary password, printed
+// once, as the Users page does.
+func (b *adminBackend) createUser(ctx context.Context, c createArgs, stdout io.Writer) error {
+	temp, err := auth.TempPassword()
+	if err != nil {
+		return err
+	}
+	hash, err := auth.HashPassword(ctx, temp)
+	if err != nil {
+		return fmt.Errorf("hash the password: %w", err)
+	}
+	user, err := b.createLocal(ctx, store.CreateLocalUserParams{
+		Username: c.username, Role: c.role, Name: c.name, Email: c.email,
+		PasswordHash: pgtype.Text{String: hash, Valid: true}, MustChangePassword: true,
+	})
+	if errors.Is(err, store.ErrUsernameTaken) {
+		return fmt.Errorf("there is already a local account named %q", c.username)
+	}
+	if err != nil {
+		return fmt.Errorf("create the account: %w", err)
+	}
+	b.audit.Record(ctx, actorCLI, audit.ActionUserCreated, map[string]any{
+		"user_id": user.ID, "username": user.Username, "source": user.Source, "role": user.Role,
+	})
+	as := "a viewer"
+	if user.Role == store.RoleAdmin {
+		as = "an administrator"
+	}
+	_, _ = fmt.Fprintf(stdout, "The local account %q was created as %s. Its temporary password is:\n\n%s\n\n"+
+		"It is shown only now and is not stored anywhere. The password must be changed, and two-factor "+
+		"authentication set up, at the first sign-in.\n", user.Username, as, temp)
 	return nil
 }
 
@@ -546,11 +652,15 @@ func ambiguous(ref accountRef, users []store.User) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s matches %d accounts; name one of them:", ref, len(users))
 	for _, u := range users {
-		alt := fmt.Sprintf("gitlab-id:%d", u.GitlabUserID.Int64)
-		if ref.kind == "gitlab-id" {
+		alt, waiting := fmt.Sprintf("gitlab-id:%d", u.GitlabUserID.Int64), ""
+		// A GitLab user who has not signed in yet has no GitLab user id.
+		if ref.kind == "gitlab-id" || u.Pending() {
 			alt = fmt.Sprintf("id:%d", u.ID)
 		}
-		fmt.Fprintf(&b, "\n  %s (%s, GitLab %s)", alt, accountName(u), u.GitlabIssuer.String)
+		if u.Pending() {
+			waiting = ", not signed in yet"
+		}
+		fmt.Fprintf(&b, "\n  %s (%s, GitLab %s%s)", alt, accountName(u), u.GitlabIssuer.String, waiting)
 	}
 	return errors.New(b.String())
 }

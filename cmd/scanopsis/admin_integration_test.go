@@ -558,3 +558,38 @@ func TestIntegrationAdminForce(t *testing.T) {
 		}
 	}
 }
+
+// TestIntegrationAdminCreateUser creates local accounts that must change
+// their temporary password, and refuses a name that is taken.
+func TestIntegrationAdminCreateUser(t *testing.T) {
+	ctx := context.Background()
+	e := newAdminEnv(t)
+	code, out, errs := e.run("create-user", "--role", "admin", "--name", "Alice Example", "--email", "alice@example.com", "alice")
+	if code != 0 || errs != "" || !strings.HasPrefix(out, `The local account "alice" was created as an administrator.`) {
+		t.Fatalf("code %d stdout %q stderr %q", code, out, errs)
+	}
+	temp := strings.Split(out, "\n")[2]
+	u, err := e.q.GetLocalUserByUsername(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Role != store.RoleAdmin || u.Name != "Alice Example" || u.Email != "alice@example.com" || !u.MustChangePassword || u.TotpEnabledAt.Valid {
+		t.Fatalf("alice = %+v", u)
+	}
+	if ok, err := auth.VerifyPassword(ctx, u.PasswordHash.String, temp); err != nil || !ok {
+		t.Fatalf("the printed password does not sign in: %v", err)
+	}
+	if n := e.count(t, "SELECT count(*) FROM audit_log WHERE actor = 'cli' AND action = 'user.created' AND detail->>'username' = 'alice' AND detail->>'role' = 'admin'"); n != 1 {
+		t.Fatalf("%d audit events", n)
+	}
+	if n := e.count(t, "SELECT count(*) FROM audit_log WHERE detail::text LIKE '%' || $1 || '%'", temp); n != 0 {
+		t.Fatal("the temporary password is in the audit log")
+	}
+	code, _, errs = e.run("create-user", "alice")
+	if code != 1 || errs != "scanopsis admin: there is already a local account named \"alice\"\n" {
+		t.Fatalf("duplicate: code %d stderr %q", code, errs)
+	}
+	if code, out, _ := e.run("create-user", "bob"); code != 0 || !strings.Contains(out, "created as a viewer") {
+		t.Fatalf("viewer: code %d stdout %q", code, out)
+	}
+}

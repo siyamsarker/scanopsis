@@ -41,7 +41,8 @@ func TestAdminHelp(t *testing.T) {
 		if code != 0 || errs != "" || !strings.Contains(out, "reset-password <username>") || !strings.Contains(out, "reset-2fa") ||
 			!strings.Contains(out, "disable-user") || !strings.Contains(out, "enable-user") || !strings.Contains(out, "delete-user") ||
 			!strings.Contains(out, "export-report <scan-id>") || !strings.Contains(out, "disable-user [--force] <account>") ||
-			!strings.Contains(out, "delete-user [--force] <account>") || !strings.Contains(out, "--force") {
+			!strings.Contains(out, "delete-user [--force] <account>") || !strings.Contains(out, "--force") ||
+			!strings.Contains(out, "create-user [--role viewer|admin] [--name <name>] [--email <address>] <username>") {
 			t.Errorf("%s: code %d stdout %q stderr %q", a, code, out, errs)
 		}
 	}
@@ -117,6 +118,46 @@ func TestAdminUnknownFlags(t *testing.T) {
 		code, _, errs := runAdminArgs(map[string]string{"SCANOPSIS_DATABASE_URL": "postgres://127.0.0.1:1/x"}, c.args...)
 		if code != 2 || !strings.Contains(errs, c.want) {
 			t.Errorf("%v: code %d stderr %q; want 2 and %q", c.args, code, errs, c.want)
+		}
+	}
+}
+
+func TestParseCreateUser(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want createArgs
+	}{
+		{[]string{"alice"}, createArgs{username: "alice", role: "viewer"}},
+		{[]string{"--role", "admin", "--name", " Alice Example ", "--email", "alice@example.com", "alice"},
+			createArgs{username: "alice", role: "admin", name: "Alice Example", email: "alice@example.com"}},
+		{[]string{"alice", "--role=admin", "--email="}, createArgs{username: "alice", role: "admin"}},
+		// A flag's value may start with a dash.
+		{[]string{"--name", "-dash-", "bob"}, createArgs{username: "bob", role: "viewer", name: "-dash-"}},
+	} {
+		got, msg := parseCreateUser(c.args)
+		if msg != "" || got != c.want {
+			t.Errorf("%q: %+v %q, want %+v", c.args, got, msg, c.want)
+		}
+	}
+	const accepts = "; it accepts --role, --name and --email."
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "create-user needs exactly one argument: the username of the new local account."},
+		{[]string{"a", "b"}, "create-user needs exactly one argument: the username of the new local account."},
+		{[]string{""}, "The username must be 1 to 200 bytes long."},
+		{[]string{"a\tb"}, "The username must not contain control characters."},
+		{[]string{"--role", "owner", "a"}, `--role must be viewer or admin, got "owner".`},
+		{[]string{"a", "--role"}, "--role needs a value."},
+		{[]string{"--role", "admin", "--role", "viewer", "a"}, "--role is given twice."},
+		{[]string{"--force", "a"}, `unknown flag "--force" for create-user` + accepts},
+		{[]string{"-r", "admin", "a"}, `unknown flag "-r" for create-user` + accepts},
+		{[]string{"--name", "a\x01b", "a"}, "The name must not contain control characters."},
+		{[]string{"--email", "nope", "a"}, "The e-mail address must be empty or look like name@example.com, without spaces, and at most 254 bytes long."},
+	} {
+		if _, msg := parseCreateUser(c.args); msg != c.want {
+			t.Errorf("%q: %q, want %q", c.args, msg, c.want)
 		}
 	}
 }
@@ -291,6 +332,8 @@ type fakeBackend struct {
 	// refuse is the error the administrator checks give; a forced change
 	// records and warns about it instead.
 	refuse error
+	// created are the local accounts create-user made.
+	created []store.CreateLocalUserParams
 }
 
 // refused applies f.refuse as the store does, with or without force.
@@ -390,7 +433,59 @@ func (f *fakeBackend) backend() *adminBackend {
 			f.access = append(f.access, "x"+strconv.FormatInt(id, 10))
 			return store.User{ID: id}, nil
 		},
+		createLocal: func(_ context.Context, arg store.CreateLocalUserParams) (store.User, error) {
+			for _, u := range f.users {
+				if u.Source == "local" && u.Username == arg.Username {
+					return store.User{}, store.ErrUsernameTaken
+				}
+			}
+			f.created = append(f.created, arg)
+			u := store.User{ID: int64(100 + len(f.created)), Source: "local", Username: arg.Username, Role: arg.Role}
+			f.users = append(f.users, u)
+			return u, nil
+		},
 		audit: f.rec,
+	}
+}
+
+func TestCreateUserCommand(t *testing.T) {
+	f := &fakeBackend{users: []store.User{{ID: 3, Source: "local", Username: "root"}}}
+	b := f.backend()
+	ctx := context.Background()
+	var out bytes.Buffer
+	if err := b.createUser(ctx, createArgs{username: "alice", role: "admin", name: "Alice", email: "alice@example.com"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(out.String(), "\n")
+	if lines[0] != `The local account "alice" was created as an administrator. Its temporary password is:` {
+		t.Fatalf("output %q", out.String())
+	}
+	temp := lines[2]
+	if len(temp) != 20 || strings.Count(out.String(), temp) != 1 ||
+		!strings.Contains(out.String(), "must be changed, and two-factor authentication set up, at the first sign-in") {
+		t.Fatalf("output %q", out.String())
+	}
+	if len(f.created) != 1 {
+		t.Fatalf("created %+v", f.created)
+	}
+	c := f.created[0]
+	if c.Username != "alice" || c.Role != "admin" || c.Name != "Alice" || c.Email != "alice@example.com" || !c.MustChangePassword {
+		t.Fatalf("created %+v", c)
+	}
+	if ok, err := auth.VerifyPassword(ctx, c.PasswordHash.String, temp); err != nil || !ok {
+		t.Fatalf("stored hash does not verify the printed password: %v, %v", ok, err)
+	}
+	if !reflect.DeepEqual(f.rec.events, []string{"cli user.created alice"}) {
+		t.Fatalf("audit %v", f.rec.events)
+	}
+	out.Reset()
+	if err := b.createUser(ctx, createArgs{username: "bob", role: "viewer"}, &out); err != nil || !strings.HasPrefix(out.String(), `The local account "bob" was created as a viewer.`) {
+		t.Fatalf("viewer: %v %q", err, out.String())
+	}
+	out.Reset()
+	if err := b.createUser(ctx, createArgs{username: "root", role: "viewer"}, &out); err == nil ||
+		err.Error() != `there is already a local account named "root"` || out.Len() != 0 || len(f.rec.events) != 2 {
+		t.Fatalf("duplicate: %v %q %v", err, out.String(), f.rec.events)
 	}
 }
 
@@ -535,6 +630,15 @@ func TestGitLabNameOfTwoInstancesIsRefused(t *testing.T) {
 	}
 	if err := b.changeAccess(ctx, "disable-user", ref(t, "id:6"), false, &out, io.Discard); err != nil || !reflect.DeepEqual(f.access, []string{"+6"}) {
 		t.Fatalf("id: %v, access %v", err, f.access)
+	}
+	// A GitLab user added on the Users page who has not signed in yet has
+	// no GitLab user id: it is named by its id.
+	waiting := gitlabUser(7, "ada", "https://gitlab.third.example", 0)
+	waiting.GitlabUserID = pgtype.Int8{}
+	f.users = append(f.users, waiting)
+	err = b.reset2FA(ctx, ref(t, "gitlab:ada"), &out)
+	if err == nil || !strings.Contains(err.Error(), "id:7 (gitlab:ada, GitLab https://gitlab.third.example, not signed in yet)") {
+		t.Fatalf("waiting: %v", err)
 	}
 }
 
