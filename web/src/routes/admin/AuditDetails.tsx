@@ -258,7 +258,12 @@ export function describeEvent(action: string, d: Detail): Described {
       return {
         icon: Settings2,
         tone: 'neutral',
-        sentence: `changed ${plural(keys, 'setting')}`,
+        sentence: (
+          <>
+            changed {plural(keys, 'setting')}
+            {str(d.reason) ? <span className="text-text-muted">, {str(d.reason)}</span> : null}
+          </>
+        ),
         changes: list.map((c) => ({
           label: settingLabel(String(c.key)),
           from: c.from,
@@ -267,7 +272,7 @@ export function describeEvent(action: string, d: Detail): Described {
           reset: c.reset === true,
           mono: true,
         })),
-        used: ['keys', 'changes'],
+        used: ['keys', 'changes', 'reason'],
       };
     }
     case 'service.created':

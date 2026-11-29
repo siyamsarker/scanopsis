@@ -163,6 +163,43 @@ describe('audit page', () => {
     expect(within(item).queryByText('keys')).not.toBeInTheDocument();
   });
 
+  it('gives the reason of a settings change made by the server', async () => {
+    mockFetch(
+      api((call) =>
+        call.path === '/api/v1/admin/audit'
+          ? json(200, {
+              items: [
+                event(8, {
+                  actor: 'system',
+                  action: 'settings.changed',
+                  detail: {
+                    keys: ['auth.gitlab_login_enabled'],
+                    changes: [{ key: 'auth.gitlab_login_enabled', from: false, to: true }],
+                    reason: 'kept on at the upgrade: GitLab sign-in was already set up',
+                  },
+                }),
+              ],
+              next_before: null,
+            })
+          : undefined,
+      ),
+    );
+    renderApp('/admin/audit');
+    const [item] = within(
+      await screen.findByRole('region', { name: /^Today ?1 event$/ }),
+    ).getAllByRole('listitem');
+    expect(item).toHaveTextContent(
+      /Scanopsis\s*\(The server itself\)\s*changed 1 setting, kept on at the upgrade: GitLab sign-in was already set up/,
+    );
+    expect(
+      within(item)
+        .getAllByRole('term')
+        .map((t) => t.textContent),
+    ).toEqual(['GitLab accounts']);
+    // The reason is said in the sentence, not repeated as a raw detail.
+    expect(within(item).queryByText('reason')).not.toBeInTheDocument();
+  });
+
   it('reads filters from the URL, sends them, writes changes back and clears them', async () => {
     const { calls } = mockFetch(api());
     renderApp('/admin/audit?action=login.failed&actor=ada');
@@ -300,6 +337,8 @@ describe('audit wording', () => {
     });
     expect(describeActor('cli')).toMatchObject({ name: 'Command line' });
     expect(describeActor('ingest')).toMatchObject({ name: 'Scan upload' });
+    expect(describeActor('system')).toMatchObject({ name: 'Scanopsis', kind: 'The server itself' });
+    expect(describeActor('system').icon).toBeDefined();
     expect(describeActor('someone')).toEqual({ name: 'someone', kind: '' });
     // Automated actors get an icon instead of initials.
     expect(describeActor('retention').icon).toBeDefined();

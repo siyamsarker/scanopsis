@@ -1,7 +1,16 @@
 // Copyright 2026 Siyam Sarker
 // SPDX-License-Identifier: Apache-2.0
 
-import { Clock3, Terminal, Upload, Webhook, Workflow, X, type LucideIcon } from 'lucide-react';
+import {
+  Clock3,
+  Server,
+  Terminal,
+  Upload,
+  Webhook,
+  Workflow,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAuditLog, type AuditEvent } from '../api/admin';
@@ -26,7 +35,7 @@ const actionOptions = [
 /**
  * Who acted: "local:root" reads "root", a local account. People get their
  * initials; automated actors (CI, SonarQube, the clean-up, the upload
- * endpoint) get an icon instead.
+ * endpoint, the server itself) get an icon instead.
  */
 export function describeActor(actor: string): { name: string; kind: string; icon?: LucideIcon } {
   const at = actor.indexOf(':');
@@ -51,6 +60,8 @@ export function describeActor(actor: string): { name: string; kind: string; icon
       return { name: 'Command line', kind: 'Server command line', icon: Terminal };
     case 'ingest':
       return { name: 'Scan upload', kind: 'Upload endpoint', icon: Upload };
+    case 'system':
+      return { name: 'Scanopsis', kind: 'The server itself', icon: Server };
     default:
       return { name: actor, kind: '' };
   }

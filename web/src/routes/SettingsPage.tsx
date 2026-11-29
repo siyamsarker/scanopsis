@@ -190,9 +190,9 @@ function gitlabConfigured(settings: Setting[]): boolean {
   return saved('gitlab.url') && saved('gitlab.client_id') && saved('gitlab.client_secret');
 }
 
-function Warning({ children }: { children: string }) {
+function Warning({ id, children }: { id: string; children: string }) {
   return (
-    <p className="flex items-start gap-2 text-small text-text">
+    <p id={id} className="flex items-start gap-2 text-small text-text">
       <TriangleAlert
         size={16}
         strokeWidth={1.75}
@@ -220,14 +220,21 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
   const original = shown(setting);
   const current = draft ?? original;
   const hintId = `${id}-hint`;
+  const noteId = `${id}-note`;
   const errorId = `${id}-error`;
-  const describedBy = [hintId, error ? errorId : ''].filter(Boolean).join(' ');
   const changed = draft !== undefined || willReset;
   const turningOff = original === true && draft === false;
   const disablingLocal = setting.key === 'auth.local_login_enabled' && turningOff;
   const isGitLabSwitch = setting.key === 'auth.gitlab_login_enabled';
-  const disablingGitLab = isGitLabSwitch && turningOff;
-  const gitlabNotActive = isGitLabSwitch && current === true && !gitlabReady;
+  // A reset goes back to the environment value or the default (off), which
+  // the page does not know, so it may turn GitLab sign-in off too.
+  const disablingGitLab = isGitLabSwitch && (turningOff || (willReset && original === true));
+  const gitlabNotActive = isGitLabSwitch && !willReset && current === true && !gitlabReady;
+  // At most one note shows at a time; the control announces it with the help text.
+  const hasNote = disablingLocal || disablingGitLab || gitlabNotActive;
+  const describedBy = [hintId, hasNote ? noteId : '', error ? errorId : '']
+    .filter(Boolean)
+    .join(' ');
 
   function change(next: Draft) {
     if (setting.secret) onDraft(setting.key, next === '' ? undefined : next);
@@ -287,19 +294,19 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
           />
         </div>
         {disablingLocal ? (
-          <Warning>
+          <Warning id={noteId}>
             Make sure GitLab sign-in works before you turn local accounts off, or nobody can sign
             in.
           </Warning>
         ) : null}
         {disablingGitLab ? (
-          <Warning>
+          <Warning id={noteId}>
             Make sure an administrator can sign in with a local account before you turn GitLab
             sign-in off.
           </Warning>
         ) : null}
         {gitlabNotActive ? (
-          <p className="text-small text-text-muted">
+          <p id={noteId} className="text-small text-text-muted">
             Not active yet: fill in the GitLab URL, Application ID and Application secret in the
             GitLab section.
           </p>

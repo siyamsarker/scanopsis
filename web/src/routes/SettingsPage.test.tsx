@@ -282,6 +282,7 @@ describe('settings page', () => {
     expect(screen.queryByText(/Make sure GitLab sign-in works/)).not.toBeInTheDocument();
     fireEvent.click(toggle);
     expect(screen.getByText(/Make sure GitLab sign-in works/)).toBeVisible();
+    expect(toggle).toHaveAccessibleDescription(/Make sure GitLab sign-in works/);
     fireEvent.click(toggle);
     expect(screen.queryByText(/Make sure GitLab sign-in works/)).not.toBeInTheDocument();
   });
@@ -335,12 +336,41 @@ describe('settings page', () => {
       expect(screen.queryByText(warning)).not.toBeInTheDocument();
       fireEvent.click(toggle);
       expect(screen.getByText(warning)).toBeVisible();
+      // Screen readers announce the warning with the switch.
+      expect(toggle).toHaveAccessibleDescription(expect.stringContaining(warning));
       fireEvent.click(toggle);
       expect(screen.queryByText(warning)).not.toBeInTheDocument();
+      expect(toggle).not.toHaveAccessibleDescription(expect.stringContaining(warning));
       fireEvent.click(toggle);
       save();
       await waitFor(() => expect(patches(calls)).toHaveLength(1));
       expect(patches(calls)[0].body).toEqual({ 'auth.gitlab_login_enabled': false });
+    });
+
+    it('warns when a reset may turn GitLab sign-in off', async () => {
+      const saved = signIn().map((s) =>
+        s.key === 'auth.gitlab_login_enabled'
+          ? {
+              ...s,
+              source: 'ui' as const,
+              updated_by: 'local:root',
+              updated_at: new Date().toISOString(),
+            }
+          : s,
+      );
+      mockFetch(settingsApi(undefined, saved));
+      renderApp('/settings');
+      const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: /^Reset to environment or default\s?for GitLab accounts$/,
+        }),
+      );
+      expect(screen.getByText(warning)).toBeVisible();
+      expect(toggle).toHaveAccessibleDescription(expect.stringContaining(warning));
+      fireEvent.click(screen.getByRole('button', { name: 'Undo GitLab accounts' }));
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
     });
 
     it('says it is not active yet while the GitLab credentials are missing', async () => {
@@ -348,6 +378,7 @@ describe('settings page', () => {
       renderApp('/settings');
       const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
       expect(screen.getByText(notActive)).toBeVisible();
+      expect(toggle).toHaveAccessibleDescription(expect.stringContaining(notActive));
       // Switched off, there is nothing to activate.
       fireEvent.click(toggle);
       expect(screen.queryByText(notActive)).not.toBeInTheDocument();
