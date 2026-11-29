@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,13 +31,21 @@ func Methods(m SignInMethods) SignInCheck {
 // compromised administrator at once.
 type Forced struct {
 	// Bypassed is set to the error a check would have returned
-	// (ErrLastAdmin or ErrNoAdminCanSignIn), and stays nil when no check
-	// refused the change.
+	// (ErrLastAdmin or ErrNoAdminCanSignIn), or to an ErrSignInUnknown that
+	// wraps the error of reading the sign-in methods, and stays nil when no
+	// check refused the change.
 	Bypassed error
 	// Warn, when set, is called with that error before the change is
-	// written, in the same transaction.
+	// committed, in the same transaction.
 	Warn func(error)
 }
+
+// methodsError is an error of a SignInCheck: a forced change goes ahead
+// without knowing the methods, any other change stops with the error.
+type methodsError struct{ err error }
+
+func (e methodsError) Error() string { return e.err.Error() }
+func (e methodsError) Unwrap() error { return e.err }
 
 // canSignIn reports whether an administrator who signs in from source can
 // sign in with the methods m.
@@ -51,11 +60,21 @@ func (m SignInMethods) canSignIn(source string) bool {
 // allowed. Callers run it first in the transaction that disables, demotes or
 // deletes the user; enabling or promoting a user needs no check. Only users
 // rows are locked here, so it cannot deadlock with a settings change, which
-// locks the same rows first. With force, a refusal is recorded in it and
-// warned about instead of returned.
+// locks the same rows first. With force, a refusal, or sign-in methods
+// that cannot be read, is recorded in it and warned about instead of
+// returned.
 func guardLastAdmin(ctx context.Context, q *Queries, id int64, methods SignInCheck, force *Forced) error {
 	err := checkLastAdmin(ctx, q, id, methods)
-	refused := errors.Is(err, ErrLastAdmin) || errors.Is(err, ErrNoAdminCanSignIn)
+	var unread methodsError
+	if errors.As(err, &unread) {
+		if force == nil {
+			return unread.err
+		}
+		// Forced, both answers lead to the change: the methods would only
+		// decide whether to warn.
+		err = fmt.Errorf("%w: %w", ErrSignInUnknown, unread.err)
+	}
+	refused := errors.Is(err, ErrLastAdmin) || errors.Is(err, ErrNoAdminCanSignIn) || errors.Is(err, ErrSignInUnknown)
 	if force == nil || !refused {
 		return err
 	}
@@ -88,7 +107,7 @@ func checkLastAdmin(ctx context.Context, q *Queries, id int64, methods SignInChe
 	}
 	m, err := methods(ctx, q)
 	if err != nil {
-		return err
+		return methodsError{err}
 	}
 	if !m.canSignIn(source) {
 		return nil

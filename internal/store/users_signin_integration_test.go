@@ -153,11 +153,12 @@ func TestForcedChanges(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			pool, root, ada := rootAndAda(t)
+			addSessionAndCodes(t, pool, root.ID)
 			var warned []error
 			f := &store.Forced{Warn: func(err error) {
-				// The warning comes before the change is written.
+				// The warning comes before the change is committed.
 				if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1 AND disabled_at IS NULL", root.ID); n != 1 {
-					t.Error("warned after the change")
+					t.Error("warned after the change was committed")
 				}
 				warned = append(warned, err)
 			}}
@@ -167,6 +168,14 @@ func TestForcedChanges(t *testing.T) {
 			}
 			if !errors.Is(f.Bypassed, store.ErrNoAdminCanSignIn) || len(warned) != 1 || !errors.Is(warned[0], store.ErrNoAdminCanSignIn) {
 				t.Fatalf("bypassed %v, warned %v", f.Bypassed, warned)
+			}
+			// A forced change ends the sessions as any other does, and a
+			// delete removes the recovery codes too.
+			if n := count(t, pool, "SELECT count(*) FROM sessions WHERE user_id = $1", root.ID); n != 0 {
+				t.Errorf("%d sessions left", n)
+			}
+			if n := count(t, pool, "SELECT count(*) FROM recovery_codes WHERE user_id = $1", root.ID); name == "delete" && n != 0 {
+				t.Errorf("%d recovery codes left", n)
 			}
 			// ada is now the last enabled administrator at all.
 			f2 := &store.Forced{}
@@ -178,6 +187,31 @@ func TestForcedChanges(t *testing.T) {
 			}
 		})
 	}
+	// When forced, sign-in methods that cannot be read only decide whether
+	// to warn: the change goes ahead, marked as bypassing the check. Without
+	// force the error stops the change as before.
+	t.Run("methods unreadable", func(t *testing.T) {
+		t.Parallel()
+		pool, root, _ := rootAndAda(t)
+		bad := errors.New("SCANOPSIS_GITLAB_LOGIN_ENABLED must be true or false")
+		unreadable := func(context.Context, *store.Queries) (store.SignInMethods, error) {
+			return store.SignInMethods{}, bad
+		}
+		if _, err := store.SetUserDisabled(ctx, pool, root.ID, true, unreadable, nil); !errors.Is(err, bad) || errors.Is(err, store.ErrSignInUnknown) {
+			t.Fatalf("not forced: %v", err)
+		}
+		var warned []error
+		f := &store.Forced{Warn: func(err error) { warned = append(warned, err) }}
+		if _, err := store.SetUserDisabled(ctx, pool, root.ID, true, unreadable, f); err != nil {
+			t.Fatalf("forced: %v", err)
+		}
+		if !errors.Is(f.Bypassed, store.ErrSignInUnknown) || !errors.Is(f.Bypassed, bad) || len(warned) != 1 {
+			t.Fatalf("bypassed %v, warned %v", f.Bypassed, warned)
+		}
+		if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1 AND disabled_at IS NOT NULL", root.ID); n != 1 {
+			t.Fatal("root was not disabled")
+		}
+	})
 	t.Run("nothing to bypass", func(t *testing.T) {
 		t.Parallel()
 		pool, _, ada := rootAndAda(t)
@@ -186,4 +220,18 @@ func TestForcedChanges(t *testing.T) {
 			t.Fatalf("err %v, bypassed %v", err, f.Bypassed)
 		}
 	})
+}
+
+// addSessionAndCodes gives a user a session and a recovery code.
+func addSessionAndCodes(t *testing.T, pool *pgxpool.Pool, id int64) {
+	t.Helper()
+	ctx := context.Background()
+	hash := make([]byte, 32)
+	hash[0] = byte(id)
+	if _, err := pool.Exec(ctx, `INSERT INTO sessions (id_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')`, hash, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO recovery_codes (user_id, code_hash, version) VALUES ($1, $2, 2)`, id, hash); err != nil {
+		t.Fatal(err)
+	}
 }

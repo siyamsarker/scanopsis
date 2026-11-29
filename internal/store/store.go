@@ -44,6 +44,10 @@ var (
 	// administrators, but none who can sign in with a sign-in method that
 	// is on.
 	ErrNoAdminCanSignIn = errors.New("no administrator could sign in afterwards")
+	// ErrSignInUnknown is recorded in a Forced change whose sign-in methods
+	// could not be read: the change was made without knowing whether an
+	// administrator can still sign in. It wraps the error of the read.
+	ErrSignInUnknown = errors.New("could not tell whether an administrator can sign in afterwards")
 )
 
 // Pool defaults, applied unless the database URL sets the same parameter
