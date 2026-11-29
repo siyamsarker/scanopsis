@@ -21,6 +21,7 @@ import { toast } from '../components/Toast';
 import { Tooltip } from '../components/Tooltip';
 import { formatExactTime } from '../format';
 import { buttonClass, inputClass, monoInputClass } from '../ui';
+import { actorLabel } from './admin/actors';
 import { Problem, When } from './admin/kit';
 import { groupOf, settingGroups, settingLabel, type SettingGroup } from './admin/settingLabels';
 
@@ -163,7 +164,7 @@ function SourceTag({ setting }: { setting: Setting }) {
     setting.source === 'env'
       ? `Seeded by ${setting.env_var}. A value saved here overrides it.`
       : setting.source === 'ui'
-        ? `Saved here${setting.updated_by ? ` by ${setting.updated_by}` : ''}${
+        ? `Saved here${setting.updated_by ? ` by ${actorLabel(setting.updated_by)}` : ''}${
             setting.updated_at ? `, ${formatExactTime(setting.updated_at)}` : ''
           }. It overrides ${setting.env_var}.`
         : `Nothing set. ${setting.env_var} would seed it.`;

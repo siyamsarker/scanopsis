@@ -3,7 +3,7 @@
 
 import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { chooseOption, json, makeUser, mockFetch, renderApp, type Handler } from '../../test-utils';
-import { describeActor } from '../AuditPage';
+import { actorLabel, describeActor } from './actors';
 import { AuditDetails, ChangeList, describeEvent } from './AuditDetails';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -340,6 +340,10 @@ describe('audit wording', () => {
     expect(describeActor('system')).toMatchObject({ name: 'Scanopsis', kind: 'The server itself' });
     expect(describeActor('system').icon).toBeDefined();
     expect(describeActor('someone')).toEqual({ name: 'someone', kind: '' });
+    // One label for every page that names who did something.
+    expect(actorLabel('system')).toBe('Scanopsis (The server itself)');
+    expect(actorLabel('local:root')).toBe('root (Local account)');
+    expect(actorLabel('someone')).toBe('someone');
     // Automated actors get an icon instead of initials.
     expect(describeActor('retention').icon).toBeDefined();
     expect(describeActor('local:root').icon).toBeUndefined();

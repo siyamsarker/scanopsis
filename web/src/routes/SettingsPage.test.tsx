@@ -200,6 +200,26 @@ describe('settings page', () => {
     );
   });
 
+  it('names who saved a value as the audit log does', async () => {
+    const saved = (key: string, by: string) =>
+      setting({ key, source: 'ui', updated_by: by, updated_at: new Date().toISOString() });
+    mockFetch(
+      settingsApi(undefined, [
+        saved('auth.gitlab_login_enabled', 'system'),
+        saved('session.idle_timeout', 'local:root'),
+      ]),
+    );
+    renderApp('/settings');
+    expect(
+      await screen.findByRole('button', {
+        name: /^Set here\. Saved here by Scanopsis \(The server itself\), /,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^Set here\. Saved here by root \(Local account\), / }),
+    ).toBeInTheDocument();
+  });
+
   it('shows the save bar only with unsaved changes, counts them and discards them', async () => {
     const { calls } = mockFetch(settingsApi(() => json(200, { items: initial })));
     renderApp('/settings');

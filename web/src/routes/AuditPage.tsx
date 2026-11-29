@@ -1,16 +1,7 @@
 // Copyright 2026 Siyam Sarker
 // SPDX-License-Identifier: Apache-2.0
 
-import {
-  Clock3,
-  Server,
-  Terminal,
-  Upload,
-  Webhook,
-  Workflow,
-  X,
-  type LucideIcon,
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAuditLog, type AuditEvent } from '../api/admin';
@@ -21,6 +12,7 @@ import { EmptyState, ErrorState, Skeleton } from '../components/states';
 import { formatExactTime } from '../format';
 import { buttonClass } from '../ui';
 import { AdminGate } from './admin/AdminGate';
+import { describeActor } from './admin/actors';
 import { AuditDetails, ChangeList, describeEvent, type EventTone } from './admin/AuditDetails';
 import { InitialsAvatar } from './admin/kit';
 import { auditActions } from './admin/labels';
@@ -31,41 +23,6 @@ const actionOptions = [
     .map(([value, label]) => ({ value, label }))
     .sort((a, b) => a.label.localeCompare(b.label)),
 ];
-
-/**
- * Who acted: "local:root" reads "root", a local account. People get their
- * initials; automated actors (CI, SonarQube, the clean-up, the upload
- * endpoint, the server itself) get an icon instead.
- */
-export function describeActor(actor: string): { name: string; kind: string; icon?: LucideIcon } {
-  const at = actor.indexOf(':');
-  const prefix = at >= 0 ? actor.slice(0, at) : actor;
-  const rest = at >= 0 ? actor.slice(at + 1) : '';
-  switch (prefix) {
-    case 'local':
-      return { name: rest, kind: 'Local account' };
-    case 'gitlab':
-      return { name: rest, kind: 'GitLab account' };
-    case 'ci':
-      return { name: rest, kind: 'GitLab CI pipeline', icon: Workflow };
-    case 'sonarqube':
-      return {
-        name: 'SonarQube',
-        kind: rest === 'unknown' ? 'Unverified webhook sender' : 'SonarQube webhook',
-        icon: Webhook,
-      };
-    case 'retention':
-      return { name: 'Retention', kind: 'Scheduled clean-up', icon: Clock3 };
-    case 'cli':
-      return { name: 'Command line', kind: 'Server command line', icon: Terminal };
-    case 'ingest':
-      return { name: 'Scan upload', kind: 'Upload endpoint', icon: Upload };
-    case 'system':
-      return { name: 'Scanopsis', kind: 'The server itself', icon: Server };
-    default:
-      return { name: actor, kind: '' };
-  }
-}
 
 const dayKey = (iso: string) => {
   const d = new Date(iso);
