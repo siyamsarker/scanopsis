@@ -432,7 +432,8 @@ type Facet = 'admin' | 'no-mfa' | 'disabled';
 
 const facetTest: Record<Facet, (user: User) => boolean> = {
   admin: (u) => u.role === 'admin',
-  'no-mfa': (u) => !u.mfa_enrolled,
+  // A person who has not signed in yet has no two-factor to count.
+  'no-mfa': (u) => !u.pending && !u.mfa_enrolled,
   disabled: (u) => u.disabled_at !== null,
 };
 

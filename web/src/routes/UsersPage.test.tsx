@@ -92,10 +92,21 @@ describe('users page', () => {
       role: 'viewer',
       disabled_at: '2026-11-20T10:00:00Z',
     });
+    // Added by an administrator, not signed in yet: no two-factor to count.
+    const waiting = makeUser({
+      id: 4,
+      username: 'kate',
+      name: '',
+      role: 'viewer',
+      source: 'gitlab',
+      pending: true,
+      mfa_enrolled: false,
+      last_login_at: null,
+    });
     mockFetch(
       usersApi((call) =>
         call.path.startsWith('/api/v1/users?')
-          ? json(200, { items: [admin, grace, dave], next_after: null })
+          ? json(200, { items: [admin, grace, dave, waiting], next_after: null })
           : undefined,
       ),
     );
@@ -105,7 +116,7 @@ describe('users page', () => {
     const chip = (name: RegExp) => within(filters).getByRole('button', { name });
 
     expect(chip(/^Admins/)).toHaveTextContent('Admins1');
-    expect(chip(/^Without two-factor/)).toHaveTextContent('1');
+    expect(chip(/^Without two-factor/)).toHaveTextContent('Without two-factor1');
     expect(chip(/^Disabled/)).toHaveTextContent('1');
 
     fireEvent.click(chip(/^Admins/));
@@ -123,7 +134,7 @@ describe('users page', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByText('Nobody matches these filters')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(screen.getAllByRole('row')).toHaveLength(4);
+    expect(screen.getAllByRole('row')).toHaveLength(5);
   });
 
   it('sends a PATCH with the new role and confirms with a toast', async () => {
