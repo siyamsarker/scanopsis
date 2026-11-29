@@ -304,6 +304,9 @@ func (l *loader) seeds(m map[string]any) {
 	if l.str("LOCAL_LOGIN_ENABLED", "") != "" {
 		m["auth.local_login_enabled"] = l.boolean("LOCAL_LOGIN_ENABLED", true)
 	}
+	if l.str("GITLAB_LOGIN_ENABLED", "") != "" {
+		m["auth.gitlab_login_enabled"] = l.boolean("GITLAB_LOGIN_ENABLED", false)
+	}
 	if l.str("SESSION_IDLE_TIMEOUT", "") != "" {
 		m["session.idle_timeout"] = l.duration("SESSION_IDLE_TIMEOUT", DefaultSessionIdleTimeout)
 	}

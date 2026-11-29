@@ -447,7 +447,7 @@ Responses:
 | Status | Description | Body |
 |---|---|---|
 | 302 | Redirect to the GitLab authorization endpoint. | none |
-| 404 | GitLab sign-in is not configured. | `application/json` [Error](#error) |
+| 404 | GitLab sign-in is turned off or not configured. | `application/json` [Error](#error) |
 | 503 | GitLab could not be reached, or the server is busy (code busy; Retry-After gives seconds). | `application/json` [Error](#error) |
 
 ### `POST /api/v1/auth/local/login`

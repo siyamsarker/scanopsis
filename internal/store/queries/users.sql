@@ -53,6 +53,13 @@ LIMIT @max_rows;
 -- name: LockAdmins :many
 SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL FOR UPDATE;
 
+-- LockSignInAdmins locks the enabled administrators and returns how each one
+-- signs in. A settings change that turns a sign-in method off checks, in the
+-- same transaction, that one of them can still sign in afterwards; a
+-- concurrent change that disables or demotes one of them waits.
+-- name: LockSignInAdmins :many
+SELECT id, source FROM users WHERE role = 'admin' AND disabled_at IS NULL FOR UPDATE;
+
 -- SetUserDisabled disables (keeping the first time) or enables a user.
 -- name: SetUserDisabled :one
 UPDATE users

@@ -6,6 +6,7 @@ package settings
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -35,6 +36,9 @@ type Snapshot struct {
 	GitLabClientSecret  string
 	GitLabAllowedGroups []string
 	LocalLoginEnabled   bool
+	// GitLabLoginEnabled is the switch for GitLab sign-in; it also needs
+	// the GitLab credentials, see GitLabEnabled.
+	GitLabLoginEnabled bool
 
 	SessionIdleTimeout     time.Duration
 	SessionAbsoluteTimeout time.Duration
@@ -64,10 +68,16 @@ type Snapshot struct {
 // SonarEnabled reports whether SonarQube results can be read (URL and token set).
 func (s Snapshot) SonarEnabled() bool { return s.SonarURL != "" && s.SonarToken != "" }
 
-// GitLabEnabled reports whether GitLab sign-in is fully configured.
-func (s Snapshot) GitLabEnabled() bool {
+// GitLabConfigured reports whether the GitLab URL, Application ID and
+// Application secret are all set.
+func (s Snapshot) GitLabConfigured() bool {
 	return s.GitLabURL != "" && s.GitLabClientID != "" && s.GitLabClientSecret != ""
 }
+
+// GitLabEnabled reports whether GitLab sign-in works: it is switched on and
+// fully configured. CI job tokens need only the GitLab URL and do not
+// depend on it.
+func (s Snapshot) GitLabEnabled() bool { return s.GitLabConfigured() && s.GitLabLoginEnabled }
 
 // Store is the persistence the service needs; *store.Queries satisfies it.
 type Store interface {
@@ -75,6 +85,9 @@ type Store interface {
 	// CountAdmins counts the administrators: none means a new installation,
 	// as for the setup page.
 	CountAdmins(ctx context.Context) (int64, error)
+	// LockSignInAdmins locks the enabled administrators and returns how
+	// each one signs in.
+	LockSignInAdmins(ctx context.Context) ([]store.LockSignInAdminsRow, error)
 	SeedSetting(ctx context.Context, arg store.SeedSettingParams) error
 	UpsertSetting(ctx context.Context, arg store.UpsertSettingParams) error
 	DeleteSetting(ctx context.Context, key string) error
@@ -304,6 +317,7 @@ func snapshotOf(e map[string]entry) Snapshot {
 		GitLabClientSecret:     e[KeyGitLabClientSecret].value.(string),
 		GitLabAllowedGroups:    e[KeyGitLabAllowedGroups].value.([]string),
 		LocalLoginEnabled:      e[KeyLocalLoginEnabled].value.(bool),
+		GitLabLoginEnabled:     e[KeyGitLabLoginEnabled].value.(bool),
 		SessionIdleTimeout:     dur(KeySessionIdleTimeout),
 		SessionAbsoluteTimeout: dur(KeySessionAbsTimeout),
 
@@ -324,19 +338,31 @@ func snapshotOf(e map[string]entry) Snapshot {
 }
 
 // signInPossible refuses settings that leave no way to sign in: local
-// sign-in off while GitLab sign-in is incomplete. The Settings page never
-// saves that combination, but an environment seed or a direct database
-// change can produce it. Failing at start, with the exact fix, keeps what
-// the Settings page shows identical to what the server does.
+// sign-in off while GitLab sign-in is switched off or incomplete. The
+// Settings page never saves that combination, but an environment seed or a
+// direct database change can produce it. Failing at start, with the exact
+// fix, keeps what the Settings page shows identical to what the server does.
 func signInPossible(st *state) error {
 	if st.snap.LocalLoginEnabled || st.snap.GitLabEnabled() {
 		return nil
 	}
-	fix := "remove SCANOPSIS_LOCAL_LOGIN_ENABLED=false from the environment"
+	local := "remove SCANOPSIS_LOCAL_LOGIN_ENABLED=false from the environment"
 	if st.entries[KeyLocalLoginEnabled].stored {
-		fix = "run DELETE FROM settings WHERE key = 'auth.local_login_enabled' in the database (and remove SCANOPSIS_LOCAL_LOGIN_ENABLED=false from the environment if it is set)"
+		local = "run DELETE FROM settings WHERE key = 'auth.local_login_enabled' in the database (and remove SCANOPSIS_LOCAL_LOGIN_ENABLED=false from the environment if it is set)"
 	}
-	return fmt.Errorf("local sign-in is disabled but GitLab sign-in is not fully configured, so nobody could sign in: %s, or configure GitLab sign-in, then start again", fix)
+	if st.snap.GitLabLoginEnabled {
+		return fmt.Errorf("local sign-in is disabled but GitLab sign-in is not fully configured, so nobody could sign in: %s, or configure GitLab sign-in, then start again", local)
+	}
+	// GitLab sign-in is off by default, so turning it on takes the
+	// environment variable, and a saved value must go first.
+	gitlab := "set SCANOPSIS_GITLAB_LOGIN_ENABLED=true in the environment"
+	if st.entries[KeyGitLabLoginEnabled].stored {
+		gitlab = "run DELETE FROM settings WHERE key = 'auth.gitlab_login_enabled' in the database and set SCANOPSIS_GITLAB_LOGIN_ENABLED=true in the environment"
+	}
+	if st.snap.GitLabConfigured() {
+		return fmt.Errorf("local sign-in and GitLab sign-in are both turned off, so nobody could sign in: %s, or %s, then start again", local, gitlab)
+	}
+	return fmt.Errorf("local sign-in and GitLab sign-in are both turned off, and GitLab sign-in is not fully configured, so nobody could sign in: %s, or %s and configure GitLab sign-in, then start again", local, gitlab)
 }
 
 // Current returns the current settings without locking or any query.
@@ -412,7 +438,10 @@ func validate(snap Snapshot, fields map[string]string) {
 		add(KeySonarSyncInterval, "Must be at least 1m.")
 	}
 	if !snap.LocalLoginEnabled && !snap.GitLabEnabled() {
-		add(KeyLocalLoginEnabled, "Local sign-in can be disabled only when GitLab sign-in is fully configured.")
+		add(KeyLocalLoginEnabled, "Local sign-in can be turned off only while GitLab sign-in is on and fully configured.")
+	}
+	if !snap.LocalLoginEnabled && !snap.GitLabLoginEnabled {
+		add(KeyGitLabLoginEnabled, "GitLab sign-in can be turned off only while local sign-in is on.")
 	}
 	if snap.SessionIdleTimeout < MinIdleTimeout {
 		add(KeySessionIdleTimeout, "Must be at least 5m.")
@@ -455,20 +484,7 @@ func (s *Service) plan(cur *state, patch map[string]any, actor string, now time.
 	slices.SortFunc(changes, func(a, b change) int { return compareKeys(a.key, b.key) })
 
 	// Validate the whole resulting snapshot.
-	next := make(map[string]entry, len(Definitions))
-	for k, e := range cur.entries {
-		if e.stored {
-			next[k] = e
-		}
-	}
-	for _, c := range changes {
-		if c.reset {
-			delete(next, c.key)
-		} else {
-			next[c.key] = c.entry
-		}
-	}
-	nextState := s.build(next)
+	nextState := s.build(applyChanges(cur, changes))
 	validate(nextState.snap, fields)
 	requireSecretWithNewURL(cur, nextState, patch, changes, fields)
 	return changes, fields
@@ -503,6 +519,75 @@ func requireSecretWithNewURL(cur, next *state, patch map[string]any, changes []c
 	}
 }
 
+// applyChanges returns the stored entries of cur with changes applied.
+func applyChanges(cur *state, changes []change) map[string]entry {
+	stored := make(map[string]entry, len(Definitions))
+	for k, e := range cur.entries {
+		if e.stored {
+			stored[k] = e
+		}
+	}
+	for _, c := range changes {
+		if c.reset {
+			delete(stored, c.key)
+		} else {
+			stored[c.key] = c.entry
+		}
+	}
+	return stored
+}
+
+// errRefused ends the transaction of an update that no administrator could
+// sign in after.
+var errRefused = errors.New("no administrator could sign in")
+
+// gitlabCredentials are the settings GitLab sign-in needs besides its switch,
+// in definition order.
+var gitlabCredentials = []string{KeyGitLabURL, KeyGitLabClientID, KeyGitLabClientSecret}
+
+// signInTurnedOff returns, for each sign-in method that works before the
+// changes and not after, the message to show if no administrator could sign
+// in afterwards, on the key whose change turned it off: the switch, or the
+// first cleared GitLab credential.
+func signInTurnedOff(cur, next *state, changes []change) map[string]string {
+	out := map[string]string{}
+	if cur.snap.LocalLoginEnabled && !next.snap.LocalLoginEnabled {
+		out[KeyLocalLoginEnabled] = "No administrator could sign in afterwards. Make a GitLab user an administrator first."
+	}
+	if cur.snap.GitLabEnabled() && !next.snap.GitLabEnabled() {
+		key := KeyGitLabLoginEnabled
+		if next.snap.GitLabLoginEnabled {
+			changed := func(k string) bool {
+				return slices.ContainsFunc(changes, func(c change) bool { return c.key == k })
+			}
+			for _, k := range gitlabCredentials {
+				if changed(k) && next.entries[k].value.(string) == "" {
+					key = k
+					break
+				}
+			}
+		}
+		out[key] = "No administrator could sign in afterwards. Make a local account an administrator first."
+	}
+	return out
+}
+
+// adminCanSignIn locks the enabled administrators and reports whether one
+// of them can sign in with the methods snap leaves on. GitLab allowed groups
+// and two-factor authentication are not considered.
+func adminCanSignIn(ctx context.Context, q Store, snap Snapshot) (bool, error) {
+	admins, err := q.LockSignInAdmins(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, a := range admins {
+		if (snap.LocalLoginEnabled && a.Source == auth.SourceLocal) || (snap.GitLabEnabled() && a.Source == auth.SourceGitLab) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func compareKeys(a, b string) int {
 	return slices.IndexFunc(Definitions, func(d Definition) bool { return d.Key == a }) -
 		slices.IndexFunc(Definitions, func(d Definition) bool { return d.Key == b })
@@ -523,6 +608,9 @@ func (s *Service) update(ctx context.Context, patch map[string]any, actor string
 		return nil, nil
 	}
 
+	next := s.build(applyChanges(cur, changes))
+	turnedOff := signInTurnedOff(cur, next, changes)
+
 	writes := make([]store.UpsertSettingParams, 0, len(changes))
 	keys := make([]string, 0, len(changes))
 	for _, c := range changes {
@@ -536,7 +624,18 @@ func (s *Service) update(ctx context.Context, patch map[string]any, actor string
 		}
 		writes = append(writes, store.UpsertSettingParams{Key: c.key, Value: p.value, SecretEnc: p.secret, UpdatedBy: actor})
 	}
+	var refused map[string]string
 	err := s.tx(ctx, func(q Store) error {
+		if len(turnedOff) > 0 {
+			ok, err := adminCanSignIn(ctx, q, next.snap)
+			if err != nil {
+				return fmt.Errorf("lock administrators: %w", err)
+			}
+			if !ok {
+				refused = turnedOff
+				return errRefused
+			}
+		}
 		for _, c := range changes {
 			if c.reset {
 				if err := q.DeleteSetting(ctx, c.key); err != nil {
@@ -551,24 +650,13 @@ func (s *Service) update(ctx context.Context, patch map[string]any, actor string
 		}
 		return nil
 	})
+	if errors.Is(err, errRefused) {
+		return refused, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("save settings: %w", err)
 	}
 
-	stored := make(map[string]entry, len(Definitions))
-	for k, e := range cur.entries {
-		if e.stored {
-			stored[k] = e
-		}
-	}
-	for _, c := range changes {
-		if c.reset {
-			delete(stored, c.key)
-		} else {
-			stored[c.key] = c.entry
-		}
-	}
-	next := s.build(stored)
 	s.cur.Store(next)
 	for _, fn := range s.callbacks {
 		fn(next.snap)

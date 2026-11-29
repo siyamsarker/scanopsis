@@ -91,6 +91,7 @@ func TestLoadFull(t *testing.T) {
 		"SCANOPSIS_GITLAB_CLIENT_SECRET_FILE", "/run/secrets/gitlab",
 		"SCANOPSIS_GITLAB_ALLOWED_GROUPS", "platform, security/appsec",
 		"SCANOPSIS_LOCAL_LOGIN_ENABLED", "false",
+		"SCANOPSIS_GITLAB_LOGIN_ENABLED", " TRUE ",
 		"SCANOPSIS_RETENTION_DAYS", " 180 ",
 	)
 	files := map[string]string{"/run/secrets/gitlab": "s3cret\n"}
@@ -118,14 +119,15 @@ func TestLoadFull(t *testing.T) {
 		}
 	}
 	want := map[string]any{
-		"gitlab.url":               "https://gitlab.example.com",
-		"gitlab.client_id":         "client",
-		"gitlab.client_secret":     "s3cret",
-		"gitlab.allowed_groups":    []string{"platform", "security/appsec"},
-		"auth.local_login_enabled": false,
-		"session.idle_timeout":     30 * time.Minute,
-		"session.absolute_timeout": 12 * time.Hour,
-		"retention.days":           180,
+		"gitlab.url":                "https://gitlab.example.com",
+		"gitlab.client_id":          "client",
+		"gitlab.client_secret":      "s3cret",
+		"gitlab.allowed_groups":     []string{"platform", "security/appsec"},
+		"auth.local_login_enabled":  false,
+		"auth.gitlab_login_enabled": true,
+		"session.idle_timeout":      30 * time.Minute,
+		"session.absolute_timeout":  12 * time.Hour,
+		"retention.days":            180,
 	}
 	if !reflect.DeepEqual(c.Seeds, want) {
 		t.Errorf("Seeds = %#v, want %#v", c.Seeds, want)
@@ -183,6 +185,8 @@ func TestLoadErrors(t *testing.T) {
 			[]string{"SCANOPSIS_GITLAB_CLIENT_SECRET_FILE cannot be read"}},
 		{"bad bool", with(minimal(), "SCANOPSIS_LOCAL_LOGIN_ENABLED", "maybe"), nil,
 			[]string{"SCANOPSIS_LOCAL_LOGIN_ENABLED must be true or false"}},
+		{"bad gitlab switch", with(minimal(), "SCANOPSIS_GITLAB_LOGIN_ENABLED", "off"), nil,
+			[]string{`SCANOPSIS_GITLAB_LOGIN_ENABLED must be true or false, got "off"`}},
 		{"bad duration", with(minimal(), "SCANOPSIS_SESSION_IDLE_TIMEOUT", "soon"), nil,
 			[]string{"SCANOPSIS_SESSION_IDLE_TIMEOUT must be a duration"}},
 		{"idle too short", with(minimal(), "SCANOPSIS_SESSION_IDLE_TIMEOUT", "1m"), nil,

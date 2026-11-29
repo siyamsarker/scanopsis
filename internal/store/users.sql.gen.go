@@ -328,6 +328,39 @@ func (q *Queries) LockAdmins(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
+const lockSignInAdmins = `-- name: LockSignInAdmins :many
+SELECT id, source FROM users WHERE role = 'admin' AND disabled_at IS NULL FOR UPDATE
+`
+
+type LockSignInAdminsRow struct {
+	ID     int64
+	Source string
+}
+
+// LockSignInAdmins locks the enabled administrators and returns how each one
+// signs in. A settings change that turns a sign-in method off checks, in the
+// same transaction, that one of them can still sign in afterwards; a
+// concurrent change that disables or demotes one of them waits.
+func (q *Queries) LockSignInAdmins(ctx context.Context) ([]LockSignInAdminsRow, error) {
+	rows, err := q.db.Query(ctx, lockSignInAdmins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockSignInAdminsRow{}
+	for rows.Next() {
+		var i LockSignInAdminsRow
+		if err := rows.Scan(&i.ID, &i.Source); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordMFAFailure = `-- name: RecordMFAFailure :one
 UPDATE users SET mfa_failed_attempts = mfa_failed_attempts + 1
 WHERE id = $1

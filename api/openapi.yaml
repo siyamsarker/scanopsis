@@ -122,7 +122,7 @@ paths:
           schema: { type: string, example: /services }
       responses:
         "302": { description: Redirect to the GitLab authorization endpoint. }
-        "404": { description: GitLab sign-in is not configured., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: GitLab sign-in is turned off or not configured., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { description: "GitLab could not be reached, or the server is busy (code busy; Retry-After gives seconds).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/v1/auth/gitlab/callback:
     get:

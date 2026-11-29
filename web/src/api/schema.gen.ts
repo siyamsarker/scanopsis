@@ -2305,7 +2305,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description GitLab sign-in is not configured. */
+            /** @description GitLab sign-in is turned off or not configured. */
             404: {
                 headers: {
                     [name: string]: unknown;

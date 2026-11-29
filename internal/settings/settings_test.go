@@ -37,9 +37,19 @@ type fakeStore struct {
 	listErr int    // fail the n-th ListSettings call (1-based) when > 0
 	calls   int
 	admins  int64 // administrators, as CountAdmins reports them
+	// signInAdmins are the enabled administrators LockSignInAdmins returns;
+	// by default one local and one GitLab administrator, so any sign-in
+	// method may be turned off.
+	signInAdmins []store.LockSignInAdminsRow
+	lockCalls    int
+	lockErr      error
 }
 
-func newFakeStore() *fakeStore { return &fakeStore{rows: map[string]store.Setting{}} }
+func newFakeStore() *fakeStore {
+	return &fakeStore{rows: map[string]store.Setting{}, signInAdmins: []store.LockSignInAdminsRow{
+		{ID: 1, Source: "local"}, {ID: 2, Source: "gitlab"},
+	}}
+}
 
 func (f *fakeStore) ListSettings(context.Context) ([]store.Setting, error) {
 	f.mu.Lock()
@@ -59,6 +69,16 @@ func (f *fakeStore) CountAdmins(context.Context) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.admins, nil
+}
+
+func (f *fakeStore) LockSignInAdmins(context.Context) ([]store.LockSignInAdminsRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lockCalls++
+	if f.lockErr != nil {
+		return nil, f.lockErr
+	}
+	return f.signInAdmins, nil
 }
 
 func (f *fakeStore) SeedSetting(_ context.Context, a store.SeedSettingParams) error {
@@ -205,7 +225,22 @@ func gitlabSeeds() map[string]any {
 		"gitlab.url":           "https://gitlab.example.com",
 		"gitlab.client_id":     "cid",
 		"gitlab.client_secret": "s3cret-value",
+		KeyGitLabLoginEnabled:  true,
 	}
+}
+
+// gitlabSwitchOff is a configured GitLab sign-in that is switched off.
+func gitlabSwitchOff() map[string]any {
+	seeds := gitlabSeeds()
+	seeds[KeyGitLabLoginEnabled] = false
+	return seeds
+}
+
+// localOffWithGitLab is GitLab sign-in only.
+func localOffWithGitLab() map[string]any {
+	seeds := gitlabSeeds()
+	seeds[KeyLocalLoginEnabled] = false
+	return seeds
 }
 
 func TestDefaults(t *testing.T) {
@@ -264,7 +299,7 @@ func TestSeedingFillsOnlyMissingKeys(t *testing.T) {
 	}
 	want := Snapshot{
 		GitLabURL: "https://gitlab.example.com", GitLabClientID: "from-ui", GitLabClientSecret: "s3cret-value",
-		GitLabAllowedGroups: []string{"platform", "sec/appsec"}, LocalLoginEnabled: true,
+		GitLabAllowedGroups: []string{"platform", "sec/appsec"}, LocalLoginEnabled: true, GitLabLoginEnabled: true,
 		SessionIdleTimeout: 30 * time.Minute, SessionAbsoluteTimeout: 12 * time.Hour, SonarSyncInterval: 15 * time.Minute, IngestAllowedNamespaces: []string{}, RetentionDays: 90,
 		BackupScheduleTimes: []string{"02:00"}, BackupTimeZone: "UTC", BackupKeepDays: 7,
 	}
@@ -337,14 +372,14 @@ func TestUpdateAppliesAndAudits(t *testing.T) {
 	e.svc.OnChange(func(Snapshot) { order = append(order, "second") })
 
 	body := `{"gitlab.url":"https://gitlab.example.com/","gitlab.client_id":" cid ","gitlab.client_secret":"topsecret-xyz",` +
-		`"gitlab.allowed_groups":["a","b/c"],"auth.local_login_enabled":false,"session.idle_timeout":"90m","session.absolute_timeout":"36h"}`
+		`"gitlab.allowed_groups":["a","b/c"],"auth.local_login_enabled":false,"auth.gitlab_login_enabled":true,"session.idle_timeout":"90m","session.absolute_timeout":"36h"}`
 	code, resp := e.patch(t, body)
 	if code != 200 {
 		t.Fatalf("%d %v", code, resp)
 	}
 	want := Snapshot{
 		GitLabURL: "https://gitlab.example.com", GitLabClientID: "cid", GitLabClientSecret: "topsecret-xyz",
-		GitLabAllowedGroups: []string{"a", "b/c"}, LocalLoginEnabled: false,
+		GitLabAllowedGroups: []string{"a", "b/c"}, LocalLoginEnabled: false, GitLabLoginEnabled: true,
 		SessionIdleTimeout: 90 * time.Minute, SessionAbsoluteTimeout: 36 * time.Hour, SonarSyncInterval: 15 * time.Minute, IngestAllowedNamespaces: []string{}, RetentionDays: 90,
 		BackupScheduleTimes: []string{"02:00"}, BackupTimeZone: "UTC", BackupKeepDays: 7,
 	}
@@ -366,13 +401,15 @@ func TestUpdateAppliesAndAudits(t *testing.T) {
 		t.Fatalf("events = %v", e.rec.events)
 	}
 	ev := e.rec.events[0]
-	wantKeys := []string{"gitlab.url", "gitlab.client_id", "gitlab.client_secret", "gitlab.allowed_groups", "auth.local_login_enabled", "session.idle_timeout", "session.absolute_timeout"}
+	wantKeys := []string{"gitlab.url", "gitlab.client_id", "gitlab.client_secret", "gitlab.allowed_groups", "auth.local_login_enabled", "auth.gitlab_login_enabled",
+		"session.idle_timeout", "session.absolute_timeout"}
 	wantChanges := []map[string]any{
 		{"key": "gitlab.url", "from": "", "to": "https://gitlab.example.com"},
 		{"key": "gitlab.client_id", "from": "", "to": "cid"},
 		{"key": "gitlab.client_secret", "changed": true},
 		{"key": "gitlab.allowed_groups", "from": []string{}, "to": []string{"a", "b/c"}},
 		{"key": "auth.local_login_enabled", "from": true, "to": false},
+		{"key": "auth.gitlab_login_enabled", "from": false, "to": true},
 		{"key": "session.idle_timeout", "from": "30m", "to": "1h30m"},
 		{"key": "session.absolute_timeout", "from": "12h", "to": "36h"},
 	}
@@ -437,6 +474,7 @@ func TestValidation(t *testing.T) {
 		{"string type", nil, `{"gitlab.client_id":5}`, map[string]string{"gitlab.client_id": "Must be a string."}},
 		{"url type", nil, `{"gitlab.url":true}`, map[string]string{"gitlab.url": "Must be a string."}},
 		{"bool type", nil, `{"auth.local_login_enabled":"no"}`, map[string]string{"auth.local_login_enabled": "Must be true or false."}},
+		{"gitlab switch type", nil, `{"auth.gitlab_login_enabled":1}`, map[string]string{"auth.gitlab_login_enabled": "Must be true or false."}},
 		{"duration type", nil, `{"session.idle_timeout":30}`, map[string]string{"session.idle_timeout": "Must be a string."}},
 		{"list type", nil, `{"gitlab.allowed_groups":"a"}`, map[string]string{"gitlab.allowed_groups": "Must be a list of strings."}},
 		{"list item type", nil, `{"gitlab.allowed_groups":["a",1]}`, map[string]string{"gitlab.allowed_groups": "Must be a list of strings."}},
@@ -476,11 +514,28 @@ func TestValidation(t *testing.T) {
 			"sonar.token": "Enter this value again when you change the URL, so the stored one is never sent to a new address."}},
 		{"new sonar url with a reset token falls back to the env token", sonarSeeds(), `{"sonar.url":"https://other.example.com","sonar.token":null}`, map[string]string{
 			"sonar.token": "Enter this value again when you change the URL, so the stored one is never sent to a new address."}},
-		{"local login off without gitlab", nil, `{"auth.local_login_enabled":false}`,
-			map[string]string{"auth.local_login_enabled": "Local sign-in can be disabled only when GitLab sign-in is fully configured."}},
-		{"all problems together", nil, `{"nope":1,"gitlab.client_id":3,"session.idle_timeout":"1m","auth.local_login_enabled":false}`, map[string]string{
+		{"local login off without gitlab", nil, `{"auth.local_login_enabled":false}`, map[string]string{
+			"auth.local_login_enabled":  "Local sign-in can be turned off only while GitLab sign-in is on and fully configured.",
+			"auth.gitlab_login_enabled": "GitLab sign-in can be turned off only while local sign-in is on."}},
+		{"local login off with gitlab configured but switched off by default", map[string]any{
+			"gitlab.url": "https://gitlab.example.com", "gitlab.client_id": "cid", "gitlab.client_secret": "s"}, `{"auth.local_login_enabled":false}`, map[string]string{
+			"auth.local_login_enabled":  "Local sign-in can be turned off only while GitLab sign-in is on and fully configured.",
+			"auth.gitlab_login_enabled": "GitLab sign-in can be turned off only while local sign-in is on."}},
+		{"local login off and gitlab switched on without credentials", nil, `{"auth.local_login_enabled":false,"auth.gitlab_login_enabled":true}`, map[string]string{
+			"auth.local_login_enabled": "Local sign-in can be turned off only while GitLab sign-in is on and fully configured."}},
+		{"local login off while the gitlab switch is off", gitlabSwitchOff(), `{"auth.local_login_enabled":false}`, map[string]string{
+			"auth.local_login_enabled":  "Local sign-in can be turned off only while GitLab sign-in is on and fully configured.",
+			"auth.gitlab_login_enabled": "GitLab sign-in can be turned off only while local sign-in is on."}},
+		{"gitlab switch off while local login is off", localOffWithGitLab(), `{"auth.gitlab_login_enabled":false}`, map[string]string{
+			"auth.local_login_enabled":  "Local sign-in can be turned off only while GitLab sign-in is on and fully configured.",
+			"auth.gitlab_login_enabled": "GitLab sign-in can be turned off only while local sign-in is on."}},
+		{"both switches off", gitlabSeeds(), `{"auth.local_login_enabled":false,"auth.gitlab_login_enabled":false}`, map[string]string{
+			"auth.local_login_enabled":  "Local sign-in can be turned off only while GitLab sign-in is on and fully configured.",
+			"auth.gitlab_login_enabled": "GitLab sign-in can be turned off only while local sign-in is on."}},
+		{"all problems together", nil, `{"nope":1,"gitlab.client_id":3,"session.idle_timeout":"1m","auth.local_login_enabled":false,"auth.gitlab_login_enabled":false}`, map[string]string{
 			"nope": "Unknown setting.", "gitlab.client_id": "Must be a string.", "session.idle_timeout": "Must be at least 5m.",
-			"auth.local_login_enabled": "Local sign-in can be disabled only when GitLab sign-in is fully configured."}},
+			"auth.local_login_enabled":  "Local sign-in can be turned off only while GitLab sign-in is on and fully configured.",
+			"auth.gitlab_login_enabled": "GitLab sign-in can be turned off only while local sign-in is on."}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -512,9 +567,10 @@ func TestValidation(t *testing.T) {
 }
 
 func TestValidCombinations(t *testing.T) {
-	// Local login may be disabled when GitLab is configured in the same patch.
+	// Local login may be disabled when GitLab is configured and switched on
+	// in the same patch.
 	e := newEnv(t, nil)
-	body := `{"gitlab.url":"http://gl.local","gitlab.client_id":"i","gitlab.client_secret":"s","auth.local_login_enabled":false}`
+	body := `{"gitlab.url":"http://gl.local","gitlab.client_id":"i","gitlab.client_secret":"s","auth.gitlab_login_enabled":true,"auth.local_login_enabled":false}`
 	if code, resp := e.patch(t, body); code != 200 {
 		t.Fatalf("%d %v", code, resp)
 	}
@@ -642,7 +698,8 @@ func TestFormatDuration(t *testing.T) {
 }
 
 func TestDefinitions(t *testing.T) {
-	want := []string{"gitlab.url", "gitlab.client_id", "gitlab.client_secret", "gitlab.allowed_groups", "auth.local_login_enabled", "session.idle_timeout", "session.absolute_timeout",
+	want := []string{"gitlab.url", "gitlab.client_id", "gitlab.client_secret", "gitlab.allowed_groups", "auth.local_login_enabled", "auth.gitlab_login_enabled",
+		"session.idle_timeout", "session.absolute_timeout",
 		"sonar.url", "sonar.token", "sonar.webhook_secret", "sonar.sync_interval", "ingest.allowed_namespaces", "ingest.protected_refs_only", "retention.days",
 		"backup.schedule_enabled", "backup.schedule_times", "backup.time_zone", "backup.keep_days"}
 	var got []string
@@ -1197,5 +1254,199 @@ func TestReloadRefusesInvalidRow(t *testing.T) {
 	}
 	if e.svc.Current().BackupTimeZone != "UTC" {
 		t.Error("an invalid row was applied")
+	}
+}
+
+func TestGitLabSwitch(t *testing.T) {
+	// The switch is off by default: the credentials alone do not turn
+	// GitLab sign-in on.
+	creds := newEnv(t, map[string]any{"gitlab.url": "https://gitlab.example.com", "gitlab.client_id": "cid", "gitlab.client_secret": "s"}).svc.Current()
+	if creds.GitLabLoginEnabled || !creds.GitLabConfigured() || creds.GitLabEnabled() {
+		t.Fatalf("default: %+v, configured %v, enabled %v", creds, creds.GitLabConfigured(), creds.GitLabEnabled())
+	}
+	on := newEnv(t, gitlabSeeds()).svc.Current()
+	if !on.GitLabLoginEnabled || !on.GitLabConfigured() || !on.GitLabEnabled() {
+		t.Fatalf("switched on: %+v, configured %v, enabled %v", on, on.GitLabConfigured(), on.GitLabEnabled())
+	}
+	// Switched off, GitLab sign-in stops although it is still configured;
+	// the GitLab URL stays, for CI job tokens.
+	off := newEnv(t, gitlabSwitchOff()).svc.Current()
+	if off.GitLabLoginEnabled || !off.GitLabConfigured() || off.GitLabEnabled() || off.GitLabURL != "https://gitlab.example.com" {
+		t.Fatalf("switched off: %+v, configured %v, enabled %v", off, off.GitLabConfigured(), off.GitLabEnabled())
+	}
+	// Switched on without the credentials, nothing is active.
+	bare := newEnv(t, map[string]any{KeyGitLabLoginEnabled: true}).svc.Current()
+	if !bare.GitLabLoginEnabled || bare.GitLabConfigured() || bare.GitLabEnabled() {
+		t.Fatalf("not configured: %+v", bare)
+	}
+
+	// The switch is saved like any other setting and audited.
+	e := newEnv(t, gitlabSeeds())
+	if code, body := e.patch(t, `{"auth.gitlab_login_enabled":false}`); code != 200 {
+		t.Fatalf("%d %v", code, body)
+	}
+	if e.svc.Current().GitLabEnabled() {
+		t.Error("GitLab sign-in still enabled after switching it off")
+	}
+	if it := e.items(t)["auth.gitlab_login_enabled"]; it["value"] != false || it["source"] != "ui" || it["type"] != "boolean" ||
+		it["env_var"] != "SCANOPSIS_GITLAB_LOGIN_ENABLED" {
+		t.Errorf("item = %v", it)
+	}
+	want := []map[string]any{{"key": "auth.gitlab_login_enabled", "from": true, "to": false}}
+	if len(e.rec.events) != 1 || !reflect.DeepEqual(e.rec.events[0].detail["changes"], want) {
+		t.Errorf("events = %+v", e.rec.events)
+	}
+}
+
+func TestStartRefusesBothSignInMethodsOff(t *testing.T) {
+	// Both switches off in the environment: the message names both
+	// variables; GitLab sign-in is off by default, so the fix sets it.
+	fresh := newFakeStore()
+	seeds := localOffWithGitLab()
+	seeds[KeyGitLabLoginEnabled] = false
+	_, err := New(context.Background(), fresh, fresh.tx, testBox(t, 1), seeds, &fakeAudit{}, discard)
+	if err == nil || !strings.Contains(err.Error(), "remove SCANOPSIS_LOCAL_LOGIN_ENABLED=false from the environment") ||
+		!strings.Contains(err.Error(), "or set SCANOPSIS_GITLAB_LOGIN_ENABLED=true in the environment, then start again") {
+		t.Fatalf("env seeds: err = %v", err)
+	}
+	if len(fresh.rows) != 0 {
+		t.Fatalf("the refused environment values were saved: %v", fresh.rows)
+	}
+
+	// The GitLab switch saved in the database names the database fix.
+	st := newFakeStore()
+	st.rows[KeyGitLabLoginEnabled] = store.Setting{Key: KeyGitLabLoginEnabled, Value: []byte("false"), Source: SourceUI, UpdatedBy: "local:root"}
+	_, err = New(context.Background(), st, st.tx, testBox(t, 1), localOffWithGitLab(), &fakeAudit{}, discard)
+	if err == nil || !strings.Contains(err.Error(), "run DELETE FROM settings WHERE key = 'auth.gitlab_login_enabled' in the database and set SCANOPSIS_GITLAB_LOGIN_ENABLED=true in the environment") ||
+		!strings.Contains(err.Error(), "remove SCANOPSIS_LOCAL_LOGIN_ENABLED=false from the environment") {
+		t.Fatalf("saved switch: err = %v", err)
+	}
+
+	// The switch off by default and GitLab configured.
+	def := newFakeStore()
+	seeds = map[string]any{"gitlab.url": "https://gitlab.example.com", "gitlab.client_id": "cid", "gitlab.client_secret": "s", KeyLocalLoginEnabled: false}
+	_, err = New(context.Background(), def, def.tx, testBox(t, 1), seeds, &fakeAudit{}, discard)
+	if err == nil || !strings.Contains(err.Error(), "local sign-in and GitLab sign-in are both turned off, so nobody could sign in") ||
+		!strings.Contains(err.Error(), "or set SCANOPSIS_GITLAB_LOGIN_ENABLED=true in the environment, then start again") {
+		t.Fatalf("default switch: err = %v", err)
+	}
+
+	// The switch off and GitLab not configured: turning it on is not enough.
+	bare := newFakeStore()
+	_, err = New(context.Background(), bare, bare.tx, testBox(t, 1),
+		map[string]any{KeyLocalLoginEnabled: false}, &fakeAudit{}, discard)
+	if err == nil || !strings.Contains(err.Error(), "set SCANOPSIS_GITLAB_LOGIN_ENABLED=true in the environment and configure GitLab sign-in") {
+		t.Fatalf("not configured: err = %v", err)
+	}
+}
+
+func TestSignInAdminGuard(t *testing.T) {
+	localOnly := []store.LockSignInAdminsRow{{ID: 1, Source: "local"}}
+	gitlabOnly := []store.LockSignInAdminsRow{{ID: 2, Source: "gitlab"}}
+	const (
+		needLocal  = "No administrator could sign in afterwards. Make a local account an administrator first."
+		needGitLab = "No administrator could sign in afterwards. Make a GitLab user an administrator first."
+	)
+	tests := []struct {
+		name   string
+		seeds  map[string]any
+		admins []store.LockSignInAdminsRow
+		body   string
+		fields map[string]string // nil: saved
+		locked bool              // LockSignInAdmins was called
+	}{
+		{"gitlab off with only gitlab admins", gitlabSeeds(), gitlabOnly, `{"auth.gitlab_login_enabled":false}`,
+			map[string]string{"auth.gitlab_login_enabled": needLocal}, true},
+		{"gitlab off with a local admin", gitlabSeeds(), localOnly, `{"auth.gitlab_login_enabled":false}`, nil, true},
+		{"local off with only local admins", gitlabSeeds(), localOnly, `{"auth.local_login_enabled":false}`,
+			map[string]string{"auth.local_login_enabled": needGitLab}, true},
+		{"local off with a gitlab admin", gitlabSeeds(), gitlabOnly, `{"auth.local_login_enabled":false}`, nil, true},
+		{"no admin at all", gitlabSeeds(), nil, `{"auth.gitlab_login_enabled":false}`,
+			map[string]string{"auth.gitlab_login_enabled": needLocal}, true},
+		{"switch off while gitlab is not configured", nil, localOnly, `{"auth.gitlab_login_enabled":false}`, nil, false},
+		{"nothing turned off", gitlabSeeds(), nil, `{"session.idle_timeout":"1h","auth.local_login_enabled":true}`, nil, false},
+		{"gitlab turned on", gitlabSwitchOff(), nil, `{"auth.gitlab_login_enabled":true}`, nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := newFakeStore()
+			st.signInAdmins = tt.admins
+			e := start(t, st, tt.seeds)
+			before := e.svc.Current()
+			code, body := e.patch(t, tt.body)
+			if (st.lockCalls > 0) != tt.locked {
+				t.Errorf("LockSignInAdmins calls = %d, want called %v", st.lockCalls, tt.locked)
+			}
+			if tt.fields == nil {
+				if code != 200 {
+					t.Fatalf("status = %d, body %v", code, body)
+				}
+				return
+			}
+			if code != 400 {
+				t.Fatalf("status = %d, body %v", code, body)
+			}
+			got := map[string]string{}
+			for k, v := range body["error"].(map[string]any)["fields"].(map[string]any) {
+				got[k] = v.(string)
+			}
+			if !reflect.DeepEqual(got, tt.fields) {
+				t.Errorf("fields = %v\nwant %v", got, tt.fields)
+			}
+			if !reflect.DeepEqual(e.svc.Current(), before) || len(e.rec.events) != 0 {
+				t.Error("a refused update must change nothing")
+			}
+			for _, r := range st.rows {
+				if r.Source == SourceUI {
+					t.Errorf("row saved: %+v", r)
+				}
+			}
+		})
+	}
+}
+
+func TestSignInAdminGuardOnCredentials(t *testing.T) {
+	// GitLab sign-in configured on the Settings page, then turned off by
+	// clearing the Application ID and secret (the URL stays, for CI job
+	// tokens): the message goes to the first cleared key.
+	st := newFakeStore()
+	st.signInAdmins = []store.LockSignInAdminsRow{{ID: 2, Source: "gitlab"}}
+	e := start(t, st, nil)
+	if code, body := e.patch(t, `{"gitlab.url":"https://gitlab.example.com","gitlab.client_id":"cid","gitlab.client_secret":"s","auth.gitlab_login_enabled":true}`); code != 200 {
+		t.Fatalf("%d %v", code, body)
+	}
+	code, body := e.patch(t, `{"gitlab.client_id":"","gitlab.client_secret":null}`)
+	if code != 400 {
+		t.Fatalf("status = %d, body %v", code, body)
+	}
+	fields := body["error"].(map[string]any)["fields"].(map[string]any)
+	want := map[string]any{"gitlab.client_id": "No administrator could sign in afterwards. Make a local account an administrator first."}
+	if !reflect.DeepEqual(fields, want) {
+		t.Errorf("fields = %v", fields)
+	}
+	if !e.svc.Current().GitLabEnabled() || st.rows[KeyGitLabClientSecret].SecretEnc == nil {
+		t.Error("the refused change was applied")
+	}
+	// With a local administrator the same change is saved.
+	st.signInAdmins = append(st.signInAdmins, store.LockSignInAdminsRow{ID: 1, Source: "local"})
+	if code, body := e.patch(t, `{"gitlab.client_id":"","gitlab.client_secret":null}`); code != 200 {
+		t.Fatalf("%d %v", code, body)
+	}
+	if e.svc.Current().GitLabEnabled() {
+		t.Error("GitLab sign-in still enabled")
+	}
+}
+
+func TestSignInAdminGuardStoreFailure(t *testing.T) {
+	st := newFakeStore()
+	st.lockErr = errors.New("lock failed")
+	e := start(t, st, gitlabSeeds())
+	before := e.svc.Current()
+	_, err := e.svc.update(context.Background(), map[string]any{KeyGitLabLoginEnabled: false}, "local:alice")
+	if err == nil || !strings.Contains(err.Error(), "lock failed") {
+		t.Fatalf("err = %v", err)
+	}
+	if !reflect.DeepEqual(e.svc.Current(), before) {
+		t.Error("a failed update changed the settings")
 	}
 }

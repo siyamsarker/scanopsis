@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -252,16 +253,24 @@ func TestIntegrationServerSetupAndTwoFactor(t *testing.T) {
 // backup folder and returns its base URL and log once it is ready.
 func startServer(t *testing.T, backupDir string) (string, *syncBuffer) {
 	t.Helper()
+	return startServerEnv(t, map[string]string{"SCANOPSIS_BACKUP_DIR": backupDir})
+}
+
+// startServerEnv runs the server against the test's database with extra
+// environment variables and returns its base URL and log once it is ready.
+func startServerEnv(t *testing.T, extra map[string]string) (string, *syncBuffer) {
+	t.Helper()
 	pool := storetest.New(t)
 	addr := freeAddr(t)
 	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
-	cfg, err := config.Load(env(map[string]string{
+	vars := map[string]string{
 		"SCANOPSIS_DATABASE_URL": dbURL(t, pool),
 		"SCANOPSIS_PUBLIC_URL":   "http://" + addr,
 		"SCANOPSIS_LISTEN_ADDR":  addr,
 		"SCANOPSIS_SECRET_KEY":   key,
-		"SCANOPSIS_BACKUP_DIR":   backupDir,
-	}), nil)
+	}
+	maps.Copy(vars, extra)
+	cfg, err := config.Load(env(vars), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,5 +341,38 @@ func TestIntegrationServerStartsWithBackupFolder(t *testing.T) {
 	_, logs := startServer(t, t.TempDir())
 	if n, _ := backupWarnings(logs.String()); n != 0 {
 		t.Fatalf("%d backup folder warnings with a usable folder:\n%s", n, logs.String())
+	}
+}
+
+func TestIntegrationGitLabSignInSwitch(t *testing.T) {
+	gitlab := map[string]string{
+		"SCANOPSIS_BACKUP_DIR":           t.TempDir(),
+		"SCANOPSIS_GITLAB_URL":           "https://gitlab.example.com",
+		"SCANOPSIS_GITLAB_CLIENT_ID":     "cid",
+		"SCANOPSIS_GITLAB_CLIENT_SECRET": "a-client-secret",
+	}
+	for _, tt := range []struct {
+		name, value string
+		enabled     bool
+	}{{"off by default", "", false}, {"switched off", "false", false}, {"switched on", "true", true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			vars := maps.Clone(gitlab)
+			if tt.value != "" {
+				vars["SCANOPSIS_GITLAB_LOGIN_ENABLED"] = tt.value
+			}
+			base, _ := startServerEnv(t, vars)
+			c := &client{t: t, base: base}
+			if code, body := c.do("GET", "/api/v1/auth/methods", nil); code != 200 || body["gitlab"] != tt.enabled || body["local"] != true {
+				t.Fatalf("methods = %d %v", code, body)
+			}
+			if tt.enabled {
+				return
+			}
+			code, body := c.do("GET", "/api/v1/auth/gitlab/login", nil)
+			e, _ := body["error"].(map[string]any)
+			if code != 404 || errCode(body) != "not_enabled" || e["message"] != "GitLab sign-in is not enabled on this server." {
+				t.Fatalf("gitlab login = %d %v", code, body)
+			}
+		})
 	}
 }

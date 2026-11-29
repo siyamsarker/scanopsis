@@ -10,11 +10,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/siyamsarker/scanopsis/internal/auth"
 	"github.com/siyamsarker/scanopsis/internal/secretbox"
@@ -36,7 +38,7 @@ func TestIntegrationSettingsLifecycle(t *testing.T) {
 	rec := &fakeAudit{}
 	seeds := map[string]any{
 		"gitlab.url": "https://gitlab.example.com", "gitlab.client_id": "cid", "gitlab.client_secret": "pg-secret",
-		"session.idle_timeout": 30 * time.Minute,
+		"auth.gitlab_login_enabled": true, "session.idle_timeout": 30 * time.Minute,
 	}
 	svc, err := New(ctx, q, tx, box, seeds, rec, discard)
 	if err != nil {
@@ -46,7 +48,7 @@ func TestIntegrationSettingsLifecycle(t *testing.T) {
 		t.Fatalf("Current = %+v", got)
 	}
 	rows, err := q.ListSettings(ctx)
-	if err != nil || len(rows) != 4 {
+	if err != nil || len(rows) != 5 {
 		t.Fatalf("rows = %v, %v", rows, err)
 	}
 	for _, r := range rows {
@@ -61,6 +63,17 @@ func TestIntegrationSettingsLifecycle(t *testing.T) {
 		rr := httptest.NewRecorder()
 		svc.UpdateHandler().ServeHTTP(rr, req)
 		return rr.Code
+	}
+	// Turning local sign-in off needs an administrator who signs in with GitLab.
+	admin, err := q.UpsertGitLabUser(ctx, store.UpsertGitLabUserParams{
+		GitlabIssuer: pgtype.Text{String: "https://gitlab.example.com", Valid: true},
+		GitlabUserID: pgtype.Int8{Int64: 5, Valid: true}, Username: "ada", Name: "Ada", Email: "ada@example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.SetUserRole(ctx, store.SetUserRoleParams{ID: admin.ID, Role: store.RoleAdmin}); err != nil {
+		t.Fatal(err)
 	}
 	if code := patch(`{"auth.local_login_enabled":false,"session.idle_timeout":"1h","gitlab.client_secret":"rotated"}`); code != 200 {
 		t.Fatalf("patch status %d", code)
@@ -140,5 +153,175 @@ func TestIntegrationRetentionDaysSurvivesRestart(t *testing.T) {
 	}
 	if got := again.Current().RetentionDays; got != 365 {
 		t.Errorf("after restart RetentionDays = %d, want 365", got)
+	}
+}
+
+// countingStore counts LockSignInAdmins calls on a real store.
+type countingStore struct {
+	Store
+	locks *int
+}
+
+func (c countingStore) LockSignInAdmins(ctx context.Context) ([]store.LockSignInAdminsRow, error) {
+	*c.locks++
+	return c.Store.LockSignInAdmins(ctx)
+}
+
+// guardEnv is a settings service on a fresh database with GitLab sign-in
+// configured and switched on on the Settings page.
+type guardEnv struct {
+	q     *store.Queries
+	svc   *Service
+	locks int
+}
+
+func newGuardEnv(t *testing.T) *guardEnv {
+	t.Helper()
+	ctx := context.Background()
+	pool := storetest.New(t)
+	e := &guardEnv{q: store.New(pool)}
+	tx := func(ctx context.Context, fn func(Store) error) error {
+		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			return fn(countingStore{Store: e.q.WithTx(tx), locks: &e.locks})
+		})
+	}
+	box, err := secretbox.New(bytes.Repeat([]byte{7}, secretbox.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.svc, err = New(ctx, e.q, tx, box, nil, &fakeAudit{}, discard); err != nil {
+		t.Fatal(err)
+	}
+	e.mustSave(t, map[string]any{
+		"gitlab.url": "https://gitlab.example.com", "gitlab.client_id": "cid", "gitlab.client_secret": "s",
+		"auth.gitlab_login_enabled": true,
+	})
+	e.locks = 0
+	return e
+}
+
+func (e *guardEnv) mustSave(t *testing.T, patch map[string]any) {
+	t.Helper()
+	if fields, err := e.svc.update(context.Background(), patch, "local:root"); err != nil || len(fields) != 0 {
+		t.Fatalf("update %v: %v, %v", patch, fields, err)
+	}
+}
+
+func (e *guardEnv) localAdmin(t *testing.T, name string) store.User {
+	t.Helper()
+	u, err := e.q.CreateLocalUser(context.Background(), store.CreateLocalUserParams{
+		Username: name, Role: store.RoleAdmin, PasswordHash: pgtype.Text{String: "x", Valid: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func (e *guardEnv) gitlabAdmin(t *testing.T, name string, id int64) store.User {
+	t.Helper()
+	ctx := context.Background()
+	u, err := e.q.UpsertGitLabUser(ctx, store.UpsertGitLabUserParams{
+		GitlabIssuer: pgtype.Text{String: "https://gitlab.example.com", Valid: true},
+		GitlabUserID: pgtype.Int8{Int64: id, Valid: true}, Username: name, Name: name, Email: name + "@example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, err = e.q.SetUserRole(ctx, store.SetUserRoleParams{ID: u.ID, Role: store.RoleAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+// refused checks that the patch is refused with message on key and that
+// nothing was saved.
+func (e *guardEnv) refused(t *testing.T, patch map[string]any, key, message string) {
+	t.Helper()
+	ctx := context.Background()
+	before, err := e.q.ListSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := e.svc.Current()
+	fields, err := e.svc.update(ctx, patch, "local:root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{key: message}; !reflect.DeepEqual(fields, want) {
+		t.Fatalf("fields = %v, want %v", fields, want)
+	}
+	after, err := e.q.ListSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(e.svc.Current(), snap) {
+		t.Fatalf("a refused change was saved:\nbefore %+v\nafter  %+v", before, after)
+	}
+}
+
+const (
+	needLocalAdmin  = "No administrator could sign in afterwards. Make a local account an administrator first."
+	needGitLabAdmin = "No administrator could sign in afterwards. Make a GitLab user an administrator first."
+)
+
+func TestIntegrationGuardGitLabSwitch(t *testing.T) {
+	e := newGuardEnv(t)
+	e.gitlabAdmin(t, "ada", 5)
+	off := map[string]any{"auth.gitlab_login_enabled": false}
+	e.refused(t, off, "auth.gitlab_login_enabled", needLocalAdmin)
+	if e.locks != 1 {
+		t.Errorf("LockSignInAdmins calls = %d, want 1", e.locks)
+	}
+
+	// A disabled local administrator does not count.
+	root := e.localAdmin(t, "root")
+	if _, err := e.q.SetUserDisabled(context.Background(), store.SetUserDisabledParams{ID: root.ID, Disabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	e.refused(t, off, "auth.gitlab_login_enabled", needLocalAdmin)
+
+	// An enabled local administrator can still sign in: saved.
+	e.localAdmin(t, "grace")
+	e.mustSave(t, off)
+	if e.svc.Current().GitLabEnabled() {
+		t.Error("GitLab sign-in still enabled")
+	}
+}
+
+func TestIntegrationGuardLocalSwitch(t *testing.T) {
+	e := newGuardEnv(t)
+	e.localAdmin(t, "root")
+	off := map[string]any{"auth.local_login_enabled": false}
+	e.refused(t, off, "auth.local_login_enabled", needGitLabAdmin)
+
+	e.gitlabAdmin(t, "ada", 5)
+	e.mustSave(t, off)
+	if e.svc.Current().LocalLoginEnabled {
+		t.Error("local sign-in still enabled")
+	}
+}
+
+func TestIntegrationGuardGitLabCredentials(t *testing.T) {
+	e := newGuardEnv(t)
+	e.gitlabAdmin(t, "ada", 5)
+	// Clearing the Application ID (and the secret it needs) turns GitLab
+	// sign-in off; the URL stays for CI job tokens.
+	clear := map[string]any{"gitlab.client_id": "", "gitlab.client_secret": nil}
+	e.refused(t, clear, "gitlab.client_id", needLocalAdmin)
+
+	e.localAdmin(t, "root")
+	e.mustSave(t, clear)
+	if snap := e.svc.Current(); snap.GitLabEnabled() || snap.GitLabURL == "" {
+		t.Errorf("after clearing = %+v", snap)
+	}
+}
+
+func TestIntegrationGuardNotQueriedWhenNothingTurnsOff(t *testing.T) {
+	e := newGuardEnv(t)
+	e.mustSave(t, map[string]any{"session.idle_timeout": "1h", "auth.local_login_enabled": true, "auth.gitlab_login_enabled": true})
+	e.mustSave(t, map[string]any{"gitlab.allowed_groups": []any{"platform"}})
+	if e.locks != 0 {
+		t.Errorf("LockSignInAdmins calls = %d, want none", e.locks)
 	}
 }
