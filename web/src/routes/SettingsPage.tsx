@@ -180,16 +180,42 @@ function SourceTag({ setting }: { setting: Setting }) {
   );
 }
 
+/** Whether the saved GitLab URL, Application ID and Application secret are all set. */
+function gitlabConfigured(settings: Setting[]): boolean {
+  const saved = (key: string) => {
+    const s = settings.find((item) => item.key === key);
+    if (!s) return false;
+    return s.secret ? s.is_set : typeof s.value === 'string' && s.value !== '';
+  };
+  return saved('gitlab.url') && saved('gitlab.client_id') && saved('gitlab.client_secret');
+}
+
+function Warning({ children }: { children: string }) {
+  return (
+    <p className="flex items-start gap-2 text-small text-text">
+      <TriangleAlert
+        size={16}
+        strokeWidth={1.75}
+        aria-hidden="true"
+        className="mt-0.5 shrink-0 text-warn"
+      />
+      <span>{children}</span>
+    </p>
+  );
+}
+
 interface RowProps {
   setting: Setting;
   draft: Draft | undefined;
   willReset: boolean;
   error: string | undefined;
+  /** For the GitLab sign-in switch: whether the saved GitLab credentials are complete. */
+  gitlabReady: boolean;
   onDraft: (key: string, draft: Draft | undefined) => void;
   onReset: (key: string, reset: boolean) => void;
 }
 
-function SettingRow({ setting, draft, willReset, error, onDraft, onReset }: RowProps) {
+function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, onReset }: RowProps) {
   const id = useId();
   const original = shown(setting);
   const current = draft ?? original;
@@ -197,8 +223,11 @@ function SettingRow({ setting, draft, willReset, error, onDraft, onReset }: RowP
   const errorId = `${id}-error`;
   const describedBy = [hintId, error ? errorId : ''].filter(Boolean).join(' ');
   const changed = draft !== undefined || willReset;
-  const disablingLocal =
-    setting.key === 'auth.local_login_enabled' && original === true && draft === false;
+  const turningOff = original === true && draft === false;
+  const disablingLocal = setting.key === 'auth.local_login_enabled' && turningOff;
+  const isGitLabSwitch = setting.key === 'auth.gitlab_login_enabled';
+  const disablingGitLab = isGitLabSwitch && turningOff;
+  const gitlabNotActive = isGitLabSwitch && current === true && !gitlabReady;
 
   function change(next: Draft) {
     if (setting.secret) onDraft(setting.key, next === '' ? undefined : next);
@@ -258,17 +287,21 @@ function SettingRow({ setting, draft, willReset, error, onDraft, onReset }: RowP
           />
         </div>
         {disablingLocal ? (
-          <p className="flex items-start gap-2 text-small text-text">
-            <TriangleAlert
-              size={16}
-              strokeWidth={1.75}
-              aria-hidden="true"
-              className="mt-0.5 shrink-0 text-warn"
-            />
-            <span>
-              Make sure GitLab sign-in works before you turn local accounts off, or nobody can sign
-              in.
-            </span>
+          <Warning>
+            Make sure GitLab sign-in works before you turn local accounts off, or nobody can sign
+            in.
+          </Warning>
+        ) : null}
+        {disablingGitLab ? (
+          <Warning>
+            Make sure an administrator can sign in with a local account before you turn GitLab
+            sign-in off.
+          </Warning>
+        ) : null}
+        {gitlabNotActive ? (
+          <p className="text-small text-text-muted">
+            Not active yet: fill in the GitLab URL, Application ID and Application secret in the
+            GitLab section.
           </p>
         ) : null}
         {error ? <Problem id={errorId}>{error}</Problem> : null}
@@ -345,6 +378,7 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
     [settings],
   );
   const ids = useMemo(() => groups.map((g) => g.id), [groups]);
+  const gitlabReady = useMemo(() => gitlabConfigured(settings), [settings]);
   const [current, setCurrent] = useCurrentSection(ids);
 
   const dirtyKeys = new Set([...Object.keys(drafts), ...resets]);
@@ -507,6 +541,7 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
                   draft={drafts[setting.key]}
                   willReset={resets.has(setting.key)}
                   error={fieldErrors[setting.key]}
+                  gitlabReady={gitlabReady}
                   onDraft={setDraft}
                   onReset={setReset}
                 />

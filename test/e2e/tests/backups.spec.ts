@@ -145,6 +145,7 @@ test('1. an installation with an administrator, a service and a viewer', async (
       'gitlab.url': 'http://fake-gitlab:19001',
       'gitlab.client_id': 'e2e-client',
       'gitlab.client_secret': 'e2e-client-secret',
+      'auth.gitlab_login_enabled': true,
     },
   });
   expect(settings.ok(), await settings.text()).toBe(true);

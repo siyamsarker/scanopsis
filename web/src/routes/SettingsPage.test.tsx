@@ -286,6 +286,110 @@ describe('settings page', () => {
     expect(screen.queryByText(/Make sure GitLab sign-in works/)).not.toBeInTheDocument();
   });
 
+  describe('GitLab sign-in switch', () => {
+    const notActive =
+      'Not active yet: fill in the GitLab URL, Application ID and Application secret in the GitLab section.';
+    const warning =
+      'Make sure an administrator can sign in with a local account before you turn GitLab sign-in off.';
+
+    function signIn({ on = true, configured = true } = {}): Setting[] {
+      return [
+        setting({
+          key: 'gitlab.url',
+          type: 'url',
+          value: configured ? 'https://gitlab.example.com' : '',
+        }),
+        setting({ key: 'gitlab.client_id', value: configured ? 'cid' : '' }),
+        setting({ key: 'gitlab.client_secret', secret: true, value: null, is_set: configured }),
+        setting({ key: 'auth.local_login_enabled', type: 'boolean', value: true }),
+        setting({
+          key: 'auth.gitlab_login_enabled',
+          type: 'boolean',
+          value: on,
+          description: 'Whether users can sign in with their GitLab account.',
+          env_var: 'SCANOPSIS_GITLAB_LOGIN_ENABLED',
+        }),
+      ];
+    }
+
+    it('is a switch labelled GitLab accounts in the Sign-in section', async () => {
+      mockFetch(settingsApi(undefined, signIn()));
+      renderApp('/settings');
+      const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
+      expect(toggle).toBeChecked();
+      expect(toggle).toHaveAccessibleDescription(
+        'Whether users can sign in with their GitLab account.',
+      );
+      const section = screen.getByRole('region', { name: 'Sign-in' });
+      expect(within(section).getByRole('switch', { name: 'GitLab accounts' })).toBe(toggle);
+      expect(within(section).getByRole('switch', { name: 'Local accounts' })).toBeInTheDocument();
+      expect(screen.queryByText(notActive)).not.toBeInTheDocument();
+    });
+
+    it('warns while GitLab sign-in is being turned off and sends false', async () => {
+      const { calls } = mockFetch(
+        settingsApi(() => json(200, { items: signIn({ on: false }) }), signIn()),
+      );
+      renderApp('/settings');
+      const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
+      fireEvent.click(toggle);
+      expect(screen.getByText(warning)).toBeVisible();
+      fireEvent.click(toggle);
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
+      fireEvent.click(toggle);
+      save();
+      await waitFor(() => expect(patches(calls)).toHaveLength(1));
+      expect(patches(calls)[0].body).toEqual({ 'auth.gitlab_login_enabled': false });
+    });
+
+    it('says it is not active yet while the GitLab credentials are missing', async () => {
+      mockFetch(settingsApi(undefined, signIn({ configured: false })));
+      renderApp('/settings');
+      const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
+      expect(screen.getByText(notActive)).toBeVisible();
+      // Switched off, there is nothing to activate.
+      fireEvent.click(toggle);
+      expect(screen.queryByText(notActive)).not.toBeInTheDocument();
+    });
+
+    it('says nothing about the credentials while the switch is off', async () => {
+      mockFetch(settingsApi(undefined, signIn({ on: false, configured: false })));
+      renderApp('/settings');
+      const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
+      expect(toggle).not.toBeChecked();
+      expect(screen.queryByText(notActive)).not.toBeInTheDocument();
+      fireEvent.click(toggle);
+      expect(screen.getByText(notActive)).toBeVisible();
+    });
+
+    it('shows a refusal from the server on the switch', async () => {
+      const refusal =
+        'No administrator could sign in afterwards. Make a local account an administrator first.';
+      mockFetch(
+        settingsApi(
+          () =>
+            json(400, {
+              error: {
+                code: 'invalid_settings',
+                message: 'Some settings are not valid.',
+                fields: { 'auth.gitlab_login_enabled': refusal },
+              },
+            }),
+          signIn(),
+        ),
+      );
+      renderApp('/settings');
+      const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
+      fireEvent.click(toggle);
+      save();
+      const message = await screen.findByText(refusal);
+      expect(toggle.getAttribute('aria-describedby')).toContain(message.closest('p')!.id);
+      expect(screen.getByText('Nothing was saved.')).toBeVisible();
+      expect(toggle).not.toBeChecked();
+    });
+  });
+
   it('never shows a secret and sends it only when typed', async () => {
     const { calls } = mockFetch(settingsApi(() => json(200, { items: initial })));
     const { container } = renderApp('/settings');

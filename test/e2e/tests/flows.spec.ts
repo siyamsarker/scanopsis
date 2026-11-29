@@ -219,7 +219,9 @@ test('4. settings: GitLab sign-in is configured and the secret stays hidden', as
   await saveBar.getByRole('button', { name: 'Save changes' }).click();
   await expect(saveBar.getByText('Nothing was saved.')).toBeVisible();
   await expect(
-    root.getByText('Local sign-in can be disabled only when GitLab sign-in is fully configured.'),
+    root.getByText(
+      'Local sign-in can be turned off only while GitLab sign-in is on and fully configured.',
+    ),
   ).toBeVisible();
   // Discard puts the switch back without saving.
   await saveBar.getByRole('button', { name: 'Discard' }).click();
@@ -231,14 +233,18 @@ test('4. settings: GitLab sign-in is configured and the secret stays hidden', as
   await root.getByLabel('GitLab URL', { exact: true }).fill('http://fake-gitlab:19000');
   await root.getByLabel('Application ID', { exact: true }).fill('e2e-client');
   await root.getByLabel('Application secret', { exact: true }).fill(gitlabSecret);
-  await expect(saveBar).toContainText('3 unsaved changes');
+  // GitLab sign-in stays off until its switch is turned on.
+  const gitlabSwitch = root.getByRole('switch', { name: 'GitLab accounts' });
+  await expect(gitlabSwitch).not.toBeChecked();
+  await gitlabSwitch.click();
+  await expect(saveBar).toContainText('4 unsaved changes');
   await saveBar.getByRole('button', { name: 'Save changes' }).click();
   await expect(root.getByText('Settings saved', { exact: true })).toBeVisible();
-  await expect(root.getByText('Set here', { exact: true })).toHaveCount(3);
+  await expect(root.getByText('Set here', { exact: true })).toHaveCount(4);
 
   // The secret is saved, and never shown again, on screen or from the API.
   await root.reload();
-  await expect(root.getByText('Set here', { exact: true })).toHaveCount(3);
+  await expect(root.getByText('Set here', { exact: true })).toHaveCount(4);
   await expect(root.getByLabel('Application secret', { exact: true })).toHaveValue('');
   expect(await root.content()).not.toContain(gitlabSecret);
   const settings = await rootContext.request.get('/api/v1/settings');
