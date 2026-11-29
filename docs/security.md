@@ -69,7 +69,7 @@ Each row names where the control lives, so you can check it in the code.
 | Group allow-list | With allowed groups set, users in none of them are refused at sign-in. | `internal/auth/gitlab.go` |
 | New GitLab users are viewers | Nobody becomes an administrator automatically. | `internal/store/queries/users.sql` |
 | GitLab identity bound to the instance | A GitLab user is stored with the GitLab URL (the OpenID Connect issuer) and the user ID there. A sign-in through another GitLab instance never matches an existing account, even with the same ID. | `internal/auth/gitlab.go`, `cmd/scanopsis/admin.go` |
-| The last administrator stays | The last enabled administrator can be neither demoted, disabled nor deleted, even by two changes at once. | `internal/store/store.go`, `internal/store/users.go` |
+| The last administrator stays | The last enabled administrator can be neither demoted, disabled nor deleted, even by two changes at once. Neither can the last one who can sign in with a sign-in method that is on, and a settings change cannot turn off the method the last such administrator uses; a user change and a settings change at the same time cannot both pass. | `internal/store/store.go`, `internal/store/users.go`, `internal/settings/settings.go` |
 | Disable and delete users | Disabling refuses every sign-in and ends all sessions at once. A disabled local account is refused only after the right password, so a guesser learns nothing. Administrators cannot disable or delete themselves. | `internal/httpapi/api.go`, `internal/store/users.go`, `cmd/scanopsis/admin.go` |
 
 ### Secrets at rest
@@ -297,9 +297,9 @@ Go through this when you deploy, and again after each upgrade.
 13. **Turn off local sign-in only once GitLab sign-in works**, and keep one
     local administrator you can rescue from the command line. See
     [recovering access](operations.md#recovering-access-when-locked-out).
-    The Settings page refuses to turn a sign-in method off when no enabled
-    administrator could sign in afterwards, but it does not check allowed
-    groups or two-factor authentication.
+    Scanopsis refuses a settings or user change after which no enabled
+    administrator could sign in, but it does not check allowed groups or
+    two-factor authentication.
 14. **Set allowed groups** for GitLab sign-in. Empty lets every GitLab user in.
 15. **Make a GitLab user an administrator only after they enrolled
     two-factor authentication.** Until then, whoever first signs in as that

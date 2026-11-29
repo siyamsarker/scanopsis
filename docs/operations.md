@@ -227,8 +227,13 @@ from the allowed GitLab groups.
 
 On the **Users** page, open the user's actions menu (**⋯**), select **Disable
 user** (or **Enable user**) or **Delete user**, and confirm. You cannot disable or delete yourself, and the last
-enabled administrator can be neither disabled, deleted nor demoted. The same
-from the command line:
+enabled administrator can be neither disabled, deleted nor demoted. Neither
+can the last administrator who can sign in with a sign-in method that is on:
+with GitLab sign-in off, for example, the last local administrator stays,
+even when GitLab users are administrators too. The Users page then says "No
+administrator could sign in afterwards. Make another account that can sign in
+an administrator first." Enabling a user or making one an administrator is
+never refused. The same from the command line:
 
 ```sh
 docker compose exec scanopsis /scanopsis admin disable-user gitlab:alice
@@ -239,6 +244,11 @@ docker compose exec scanopsis /scanopsis admin delete-user local:olduser
 ```text
 The account gitlab:alice was disabled and signed out everywhere.
 ```
+
+The commands `disable-user` and `delete-user` apply the same rules. They read
+whether local and GitLab sign-in are on from the saved settings, and from the
+environment of the container for a setting that has no saved value, as the
+server does at start.
 
 ### When a command fails
 
@@ -251,6 +261,8 @@ The message starts with `scanopsis admin:`.
 | `the account must be written local:<username>, gitlab:<username>, gitlab-id:<n> or id:<n>.` | You wrote only the name, such as `root`. Add the prefix. |
 | `gitlab:alice matches 2 accounts; name one of them:` and a list | Users of two GitLab instances are called `alice`. Run the command again with the right `gitlab-id:<n>` from the list. |
 | `local:root is the last enabled administrator; enable or promote another administrator first` | The change would leave nobody to run Scanopsis. Enable or promote another administrator first. |
+| `no administrator could sign in afterwards: local:root is the last administrator who can sign in with a sign-in method that is on; make another account that can sign in an administrator first` | The other administrators sign in with a method that is off, such as GitLab while GitLab sign-in is off. Make another account that can sign in an administrator first, or turn the other sign-in method on. |
+| `SCANOPSIS_GITLAB_LOGIN_ENABLED must be true or false, got "..."` | `disable-user` or `delete-user` could not tell whether GitLab sign-in is on. Fix the variable, as the server needs it too. |
 | `the database has no schema yet: run the server once first so it can create it.` | Start the server once with `docker compose up -d`. |
 | `SCANOPSIS_DATABASE_URL (or SCANOPSIS_DATABASE_URL_FILE) is not set` | You ran the command outside the container. Use `docker compose exec scanopsis`. |
 

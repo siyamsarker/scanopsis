@@ -464,7 +464,9 @@ tour; the linked guides give the steps.
   menu, or with **Make admin** or **Make viewer** in the actions menu (**⋯**),
   which is the way on a narrow screen, where the **Role** column is hidden.
   The actions menu also has **Reset two-factor**, **Disable user** (or
-  **Enable user**) and **Delete user**. See
+  **Enable user**) and **Delete user**. Scanopsis refuses to disable, delete
+  or demote the last admin who can sign in with a sign-in method that is on,
+  for example the last local admin while GitLab sign-in is off. See
   [disable, enable or delete a user](operations.md#disable-enable-or-delete-a-user)
   and [recovering access](operations.md#recovering-access-when-locked-out).
 - **Integrations**: whether Trivy uploads and SonarQube analyses arrive, the
@@ -479,10 +481,10 @@ tour; the linked guides give the steps.
   retention. Changes apply when you save, without a restart. See the
   [configuration reference](configuration.md). In **Sign-in**, the switches
   **Local accounts** and **GitLab accounts** turn each way of signing in on or
-  off. One of them always stays on, and Scanopsis refuses a change on the
-  Settings page after which no enabled admin could sign in. That check does
-  not look at changes on the **Users** page, allowed groups or two-factor
-  sign-in. People already signed in stay signed in until their session ends.
+  off. One of them always stays on, and Scanopsis refuses a change, here or
+  on the **Users** page, after which no enabled admin could sign in. These
+  checks do not look at allowed groups or two-factor sign-in. People already
+  signed in stay signed in until their session ends.
 
 ## Common jobs
 
