@@ -297,6 +297,9 @@ Go through this when you deploy, and again after each upgrade.
 13. **Turn off local sign-in only once GitLab sign-in works**, and keep one
     local administrator you can rescue from the command line. See
     [recovering access](operations.md#recovering-access-when-locked-out).
+    The Settings page refuses to turn a sign-in method off when no enabled
+    administrator could sign in afterwards, but it does not check allowed
+    groups or two-factor authentication.
 14. **Set allowed groups** for GitLab sign-in. Empty lets every GitLab user in.
 15. **Make a GitLab user an administrator only after they enrolled
     two-factor authentication.** Until then, whoever first signs in as that

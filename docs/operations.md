@@ -267,12 +267,13 @@ Find your situation:
 | A user sees "Your account is disabled" | Select **Enable user** in the user's actions menu on the **Users** page, or run `enable-user`. |
 | A GitLab user cannot sign in | See [troubleshooting](troubleshooting.md#gitlab-sign-in). Local accounts can still sign in while GitLab is down. |
 | Local sign-in is off and GitLab sign-in does not work | [Turn local sign-in on again](#turn-local-sign-in-on-again). |
+| GitLab sign-in is off and every administrator signs in with GitLab | [Turn GitLab sign-in on again](#turn-gitlab-sign-in-on-again). |
 | The server does not start and the log mentions `SCANOPSIS_SECRET_KEY` | See [the secret key](configuration.md#the-secret-key). |
 
 ### Turn local sign-in on again
 
 Scanopsis refuses to start with local sign-in off unless GitLab sign-in is
-fully set up. You can still get locked out when local sign-in is off and
+on and fully set up. You can still get locked out when local sign-in is off and
 GitLab sign-in then stops working, for example because GitLab is down or the
 client secret is wrong.
 
@@ -306,6 +307,47 @@ client secret is wrong.
 
 Sign in as a local administrator. If you lost the password or the phone,
 use the commands above first.
+
+### Turn GitLab sign-in on again
+
+GitLab sign-in is off until an administrator turns it on. The Settings page
+refuses to turn it off while no enabled administrator has a local account,
+but a value in the environment or in the database is applied at start without
+that check. So GitLab sign-in can be off while only GitLab users are
+administrators, and none of them can sign in.
+
+1. In `.env`, delete any `SCANOPSIS_GITLAB_LOGIN_ENABLED=false` line and add:
+
+   ```sh
+   SCANOPSIS_GITLAB_LOGIN_ENABLED=true
+   ```
+
+2. Delete the saved value, so the environment value applies:
+
+   ```sh
+   docker compose exec db psql -U scanopsis -d scanopsis \
+     -c "DELETE FROM settings WHERE key = 'auth.gitlab_login_enabled'"
+   ```
+
+   You see `DELETE 1`, or `DELETE 0` if no value was saved.
+
+3. Restart Scanopsis:
+
+   ```sh
+   docker compose up -d --force-recreate scanopsis
+   ```
+
+4. Check the sign-in methods:
+
+   ```sh
+   curl -s http://127.0.0.1:8080/api/v1/auth/methods
+   ```
+
+   `"gitlab":true` means GitLab sign-in is back. If it stays `false`, the
+   GitLab URL, the Application ID or the secret is missing.
+
+Sign in with GitLab as an administrator. The value from step 1 is now saved,
+so you can remove the line from `.env` again.
 
 ## GitLab users and the GitLab URL
 

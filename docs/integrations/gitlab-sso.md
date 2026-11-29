@@ -82,7 +82,25 @@ Instead of the Settings page, you can seed these values with
 saved value, so it applies only while the setting was never saved on the
 Settings page. See [configuration](../configuration.md).
 
-## Step 3. Check that it works
+## Step 3. Turn GitLab sign-in on
+
+GitLab sign-in stays off until an administrator switches it on, also when the
+GitLab URL, the Application ID and the secret are set.
+
+1. In **Settings**, section **Sign-in**, turn **GitLab accounts**
+   (`auth.gitlab_login_enabled`) on.
+2. Select **Save changes**.
+
+While **GitLab accounts** is on but the GitLab URL, the Application ID or the
+secret is not saved yet, the page says under the switch: "Not active yet: fill
+in the GitLab URL, Application ID and Application secret in the GitLab
+section."
+
+Instead of the switch, you can set `SCANOPSIS_GITLAB_LOGIN_ENABLED=true` in
+the environment. Like the other seeds, it applies only while the switch was
+never saved on the Settings page.
+
+## Step 4. Check that it works
 
 1. Ask Scanopsis which sign-in methods it offers:
 
@@ -96,8 +114,8 @@ Settings page. See [configuration](../configuration.md).
    {"gitlab":true,"local":true}
    ```
 
-   If `gitlab` is `false`, the URL, the application ID or the secret is missing.
-   Check the Settings page.
+   If `gitlab` is `false`, **GitLab accounts** is off, or the URL, the
+   application ID or the secret is missing. Check the Settings page.
 
 2. Open a private browser window and go to your Scanopsis address. The sign-in
    page shows **Sign in with GitLab**.
@@ -157,6 +175,46 @@ groups. The rules:
 - **No fallback:** if GitLab cannot return the groups, sign-in fails with
   `login_failed`. It never lets the user in by default.
 
+## Turn GitLab sign-in off
+
+To pause GitLab sign-in, or to stop it for good, use the switch instead of
+deleting the application settings:
+
+1. Open **Settings**, section **Sign-in**, and turn **GitLab accounts** off.
+   The page warns: "Make sure an administrator can sign in with a local
+   account before you turn GitLab sign-in off."
+2. Select **Save changes**.
+
+What happens:
+
+- New GitLab sign-ins are refused at once. The sign-in page no longer shows
+  **Sign in with GitLab**, and `/api/v1/auth/methods` shows `"gitlab":false`.
+- People already signed in with GitLab stay signed in until their session
+  ends. To sign someone out now, select **Disable user** in their actions menu
+  on the **Users** page.
+- The GitLab URL, the Application ID and the secret stay saved, so turning the
+  switch on again is all it takes to bring GitLab sign-in back. The GitLab URL
+  keeps verifying CI job tokens, so scan uploads keep working.
+
+Scanopsis refuses the change, and saves nothing, in two cases:
+
+- Local sign-in is off. Local accounts and GitLab sign-in can never both be
+  off. The message is "GitLab sign-in can be turned off only while local
+  sign-in is on."
+- No enabled administrator has a local account, so nobody could manage
+  Scanopsis afterwards. The message is "No administrator could sign in
+  afterwards. Make a local account an administrator first." The same check
+  runs when you clear the GitLab URL, the Application ID or the secret while
+  GitLab sign-in is working.
+
+The check does not look at two-factor authentication: make sure the local
+administrator can still sign in, phone included. Turning local accounts off
+works the other way round and needs an administrator who signs in with GitLab.
+
+The administrator check runs only on the Settings page, not at start. If
+GitLab sign-in is off and only GitLab users are administrators, see [turn
+GitLab sign-in on again](../operations.md#turn-gitlab-sign-in-on-again).
+
 ## Troubleshooting
 
 When a sign-in fails, Scanopsis sends the browser back to the sign-in page with
@@ -193,7 +251,7 @@ A line looks like this:
 | `login_failed`, and the log contains `x509: certificate signed by unknown authority`, also in `GitLab discovery failed` | Scanopsis does not trust the certificate authority of your GitLab. | Give Scanopsis the CA certificate with `SCANOPSIS_CA_FILE`, see [configuration](../configuration.md). |
 | `login_failed`, and the log says `ID token:` followed by a message such as `token is expired` | The clocks of Scanopsis and GitLab differ too much. The ID token lives only a short time. | Synchronise both hosts with a time service such as chrony or systemd-timesyncd. Compare `date -u` on both. |
 | `login_failed`, and the log says `userinfo:` | Allowed groups are set, and Scanopsis could not read the groups from GitLab. | Check that GitLab is reachable and that the application has the scopes `openid`, `profile` and `email`. The rest of the `error` field has GitLab's answer. |
-| No **Sign in with GitLab** button. | GitLab sign-in is not fully configured. | Set the URL, the application ID and the secret. `curl -s <public URL>/api/v1/auth/methods` must show `"gitlab":true`. |
+| No **Sign in with GitLab** button. | GitLab sign-in is not fully configured, or **GitLab accounts** is off. | Set the URL, the application ID and the secret, and turn **GitLab accounts** on. `curl -s <public URL>/api/v1/auth/methods` must show `"gitlab":true`. |
 | A new user sees "Set up two-factor authentication to continue." | This is expected: every user enrols. | Ask the user to finish the enrolment. |
 
 ---

@@ -124,6 +124,7 @@ setting (for a secret, only that it changed).
 | `gitlab.client_secret` | `SCANOPSIS_GITLAB_CLIENT_SECRET` | not set | Secret of the GitLab OAuth application. Stored encrypted and never shown again. It cannot be empty; reset it instead. |
 | `gitlab.allowed_groups` | `SCANOPSIS_GITLAB_ALLOWED_GROUPS` | empty | GitLab groups, by full path, whose members may sign in, for example `platform,security/appsec`. Empty lets every GitLab user in. |
 | `auth.local_login_enabled` | `SCANOPSIS_LOCAL_LOGIN_ENABLED` | `true` | Whether users can sign in with a local username and password. In the environment, write `true` or `false` (`1` and `0` work too). |
+| `auth.gitlab_login_enabled` | `SCANOPSIS_GITLAB_LOGIN_ENABLED` | `false` | Whether users can sign in with their GitLab account. GitLab sign-in stays off until an administrator switches on **GitLab accounts** or sets `SCANOPSIS_GITLAB_LOGIN_ENABLED=true`, also when the GitLab URL, the Application ID and the secret are set. It also needs those three values. Turn it off to pause GitLab sign-in and keep them; the GitLab URL still verifies CI job tokens. In the environment, write `true` or `false` (`1` and `0` work too). |
 | `session.idle_timeout` | `SCANOPSIS_SESSION_IDLE_TIMEOUT` | `30m` | How long a session may stay unused before the user signs in again. At least `5m`. |
 | `session.absolute_timeout` | `SCANOPSIS_SESSION_ABSOLUTE_TIMEOUT` | `12h` | The longest a session lives, however active. Not shorter than the idle timeout. |
 
@@ -194,33 +195,60 @@ message next to the field:
 | SonarQube needs the URL and the token together. The webhook secret needs both. | "Required when other SonarQube settings are set." |
 | The sync interval is at least one minute. | "Must be at least 1m." |
 | When you change the GitLab URL while a client secret is stored, or the SonarQube URL while a token is stored, type the secret again in the same save. Scanopsis never sends a stored secret to a new address. | "Enter this value again when you change the URL, so the stored one is never sent to a new address." |
-| Local sign-in can be off only while GitLab sign-in is fully set up, so nobody is locked out. | "Local sign-in can be disabled only when GitLab sign-in is fully configured." |
+| Local sign-in can be off only while GitLab sign-in is on and fully set up, so nobody is locked out. | "Local sign-in can be turned off only while GitLab sign-in is on and fully configured." |
+| GitLab sign-in can be off only while local sign-in is on. | "GitLab sign-in can be turned off only while local sign-in is on." |
+| A save that turns local sign-in off needs an enabled administrator who signs in with GitLab. | "No administrator could sign in afterwards. Make a GitLab user an administrator first." |
+| A save that turns GitLab sign-in off needs an enabled administrator with a local account. This also counts when you clear the GitLab URL, the Application ID or the secret. | "No administrator could sign in afterwards. Make a local account an administrator first." |
 | The idle timeout is at least five minutes. | "Must be at least 5m." |
 | The absolute timeout is not shorter than the idle timeout. | "Must not be shorter than the idle timeout." |
 | The retention period is a whole number of days from 7 to 3650. | "Must be a whole number from 7 to 3650." |
 
+The administrator check looks only at the role, the sign-in method and
+whether the account is disabled. It does not check allowed groups, and it
+does not know whether that administrator can still pass two-factor sign-in,
+so make sure they really can.
+
 At start, Scanopsis checks the environment values against the GitLab,
-SonarQube, session, retention and local sign-in rules, and refuses to start
-when one is broken. A sync interval below `1m` stops only a new installation,
-one without an administrator yet; an installation that exists ignores it and
-logs a warning. Until GitLab sign-in is fully set up, the sign-in page
-does not offer it and Scanopsis does not contact GitLab for sign-in.
+SonarQube, session, retention and sign-in rules, and refuses to start when
+one is broken. The administrator check is not part of it: it runs only when
+you save on the Settings page. A sync interval below `1m` stops only a new
+installation, one without an administrator yet; an installation that exists
+ignores it and logs a warning. Until GitLab sign-in is on and fully set up,
+the sign-in page does not offer it and Scanopsis does not contact GitLab for
+sign-in.
 
 > **Do not lock yourself out.** If the settings at start would leave no way to
-> sign in, for example `SCANOPSIS_LOCAL_LOGIN_ENABLED=false` without GitLab
-> sign-in, the server does not start and its log names the fix:
+> sign in, the server does not start and its log names the fix. For example,
+> `SCANOPSIS_LOCAL_LOGIN_ENABLED=false` while GitLab sign-in is set up but its
+> switch is off gives:
+>
+> ```text
+> local sign-in and GitLab sign-in are both turned off, so nobody could sign in: remove SCANOPSIS_LOCAL_LOGIN_ENABLED=false from the environment, or set SCANOPSIS_GITLAB_LOGIN_ENABLED=true in the environment, then start again
+> ```
+>
+> When GitLab sign-in is not set up either, the message says so and adds
+> `and configure GitLab sign-in`. With the GitLab switch on but the URL,
+> Application ID or secret missing, it is:
 >
 > ```text
 > local sign-in is disabled but GitLab sign-in is not fully configured, so nobody could sign in: remove SCANOPSIS_LOCAL_LOGIN_ENABLED=false from the environment, or configure GitLab sign-in, then start again
 > ```
 >
+> When a switch has a saved value in the database, from the Settings page or
+> from an earlier start that saved the environment value, the message adds
+> the `DELETE FROM settings WHERE key = '...'` command for it.
+>
 > If local sign-in is off and GitLab later stops working (GitLab is down, or
-> the client secret is wrong), nobody can sign in. The
-> [operations guide](operations.md) explains how to recover access.
+> the client secret is wrong), nobody can sign in. The same goes for GitLab
+> sign-in turned off when every administrator signs in with GitLab: the start
+> does not check administrators. The [operations guide](operations.md)
+> explains how to recover access.
 
 ### When a change takes effect
 
-- GitLab settings and the local sign-in switch: at the next request.
+- GitLab settings and both sign-in switches: at the next request. Turning a
+  sign-in method off refuses new sign-ins with it at once. People already
+  signed in with it stay signed in until their session ends.
 - The idle timeout: at the next request of every session, including existing
   ones.
 - The absolute timeout: for sessions that start after the change. It is fixed

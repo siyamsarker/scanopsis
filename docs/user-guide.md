@@ -477,7 +477,11 @@ tour; the linked guides give the steps.
   See [backup and restore](operations.md#backup-and-restore).
 - **Settings**: GitLab, sign-in, sessions, SonarQube, scan uploads and
   retention. Changes apply when you save, without a restart. See the
-  [configuration reference](configuration.md).
+  [configuration reference](configuration.md). In **Sign-in**, the switches
+  **Local accounts** and **GitLab accounts** turn each way of signing in on or
+  off. One of them always stays on, and Scanopsis refuses a change after which
+  no enabled admin could sign in. People already signed in stay signed in
+  until their session ends.
 
 ## Common jobs
 

@@ -40,7 +40,7 @@ one line per problem, and exits with status 2. Fix every line, then run
 | `SCANOPSIS_SECRET_KEY is not valid (key must be 32 bytes, got 3); ...` or `(key is not valid base64)` | The key is not base64, or not 32 bytes. | Make a new key if no data depends on the old one. Otherwise see [the secret key](configuration.md#the-secret-key). |
 | `SCANOPSIS_LOG_LEVEL must be debug, info, warn or error, got "..."` | Unknown level. | Use one of the four. |
 | `SCANOPSIS_TRUSTED_PROXIES contains "...", which is not an IP address or CIDR range` | An entry is neither an address (`172.30.0.10`) nor a range (`10.0.0.0/8`). | Fix the entry. Separate entries with commas. |
-| `SCANOPSIS_LOCAL_LOGIN_ENABLED must be true or false, got "yes"` | Also for `SCANOPSIS_INGEST_PROTECTED_REFS_ONLY`. | Use `true` or `false`. |
+| `SCANOPSIS_LOCAL_LOGIN_ENABLED must be true or false, got "yes"` | Also for `SCANOPSIS_GITLAB_LOGIN_ENABLED` and `SCANOPSIS_INGEST_PROTECTED_REFS_ONLY`. | Use `true` or `false`. |
 | `SCANOPSIS_SESSION_IDLE_TIMEOUT must be a duration such as 30m or 8h, got "5"` | A number without a unit. Also for the absolute timeout and `SCANOPSIS_SONAR_SYNC_INTERVAL`. | Add a unit: `30m`, `8h`, `1h30m`. |
 | `SCANOPSIS_SESSION_IDLE_TIMEOUT must be at least 5m` | Too short. | Use `5m` or more. |
 | `SCANOPSIS_SESSION_ABSOLUTE_TIMEOUT must not be shorter than SCANOPSIS_SESSION_IDLE_TIMEOUT` | The two contradict each other. | Make the absolute timeout at least as long. |
@@ -69,6 +69,7 @@ These show up as `scanopsis stopped with an error`, with the cause in the
 | `gitlab.allowed_groups from SCANOPSIS_GITLAB_ALLOWED_GROUPS: Group path "/platform" must not start or end with a slash.` | An invalid group path in the environment. Another rule: `must not contain spaces.` | Fix the variable. This check needs the database, so it shows up after the connection works. |
 | `SCANOPSIS_SONAR_SYNC_INTERVAL must be at least 1m` | The variable is below one minute on a new installation, one without an administrator yet. | Set `1m` or more, or remove the variable to use `15m`. An installation that exists starts anyway: it ignores the variable and logs a warning that it is below the minimum. |
 | `local sign-in is disabled but GitLab sign-in is not fully configured, so nobody could sign in: ...` | Local sign-in is off and GitLab sign-in is incomplete. The message names the fix. | Follow it, or [turn local sign-in on again](operations.md#turn-local-sign-in-on-again). |
+| `local sign-in and GitLab sign-in are both turned off, so nobody could sign in: ...` | Both sign-in switches are off. If the message adds `and GitLab sign-in is not fully configured`, the GitLab URL, Application ID or secret is missing too. The message names the fix for each switch. | Follow it for one of the two switches, or [turn local sign-in on again](operations.md#turn-local-sign-in-on-again). |
 | `setting ... has an unreadable stored value` or `... has an invalid stored value` | A row in the `settings` table was changed by hand. | Delete the row so the setting falls back to its default, or restore a backup. |
 
 To see what the container sees:
@@ -112,7 +113,7 @@ After a failure, the browser opens `/login?error=<code>`.
 | `login_expired`: "The sign-in took too long or was started in another tab. Try again." | The sign-in cookie is missing or older than 10 minutes, or the browser used another host name than `SCANOPSIS_PUBLIC_URL`. | Start again under exactly the public URL. Check that the proxy passes `Set-Cookie`. |
 | `login_failed`: "Sign-in with GitLab failed. ..." | Anything else: wrong client secret, GitLab unreachable, an untrusted certificate, a wrong clock. | Read the log line `GitLab sign-in failed` and its `error` field. |
 | `gitlab_unavailable`, 503: "GitLab could not be reached. Try again in a few seconds, or sign in as the local administrator." | Scanopsis could not read GitLab's OpenID Connect configuration. The log line `GitLab discovery failed` says why. | Check DNS, the route and the certificate. For a private CA, see [trust an internal certificate authority](deployment.md#trust-an-internal-certificate-authority). Scanopsis tries again 10 seconds after a failure. |
-| `not_enabled`, 404: "GitLab sign-in is not enabled on this server." | GitLab sign-in is not fully set up. | Set the GitLab URL, application ID and secret. `curl -s <public URL>/api/v1/auth/methods` must show `"gitlab":true`. |
+| `not_enabled`, 404: "GitLab sign-in is not enabled on this server." | GitLab sign-in is not fully set up, or **GitLab accounts** is off on the Settings page. | Set the GitLab URL, application ID and secret, and turn **GitLab accounts** on. `curl -s <public URL>/api/v1/auth/methods` must show `"gitlab":true`. |
 
 ### Two-factor codes and passwords
 
@@ -236,7 +237,11 @@ for the same project, at least a minute after the last try, up to five times.
 | What you see | Cause | Fix |
 |---|---|---|
 | "Enter this value again when you change the URL, so the stored one is never sent to a new address." | You changed the GitLab or SonarQube URL without entering the secret sent there. | Enter the secret again in the same save. |
-| "Required when other GitLab sign-in settings are set.", "Must be at least 5m.", "Local sign-in can be disabled only when GitLab sign-in is fully configured." and similar | A rule that spans several settings, see the [configuration guide](configuration.md). | Fix the field the message sits next to. Nothing is saved until every field is valid. |
+| "Required when other GitLab sign-in settings are set.", "Must be at least 5m.", "Local sign-in can be turned off only while GitLab sign-in is on and fully configured." and similar | A rule that spans several settings, see the [configuration guide](configuration.md). | Fix the field the message sits next to. Nothing is saved until every field is valid. |
+| "GitLab sign-in can be turned off only while local sign-in is on." | Local accounts and GitLab sign-in cannot both be off. | Leave **GitLab accounts** on, or turn **Local accounts** on in the same save. |
+| "No administrator could sign in afterwards. Make a local account an administrator first." | The save turns GitLab sign-in off, with the switch or by clearing the GitLab URL, Application ID or secret, and no enabled administrator has a local account. | On the **Users** page, make a local account an admin, or enable a disabled one, then save again. |
+| "No administrator could sign in afterwards. Make a GitLab user an administrator first." | The save turns local sign-in off, and no enabled administrator signs in with GitLab. | On the **Users** page, make a GitLab user an admin, or enable a disabled one, then save again. |
+| "Not active yet: fill in the GitLab URL, Application ID and Application secret in the GitLab section." | **GitLab accounts** is on, but GitLab sign-in is not set up, so nobody can use it yet. | Fill in the three values in the section **GitLab** and save, see the [GitLab sign-in guide](integrations/gitlab-sso.md). |
 
 ## Web interface
 
