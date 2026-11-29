@@ -13,12 +13,57 @@ SELECT * FROM users WHERE source = 'gitlab' AND username = $1 ORDER BY id;
 -- name: ListGitLabUsersByGitLabID :many
 SELECT * FROM users WHERE source = 'gitlab' AND gitlab_user_id = $1 ORDER BY id;
 
+-- CountAdmins counts the administrators, disabled ones included. A GitLab
+-- administrator who has not signed in yet is not counted: the row may never
+-- match anyone.
 -- name: CountAdmins :one
-SELECT count(*) FROM users WHERE role = 'admin';
+SELECT count(*) FROM users
+WHERE role = 'admin' AND (source = 'local' OR gitlab_user_id IS NOT NULL);
 
 -- name: CreateLocalUser :one
-INSERT INTO users (source, username, role, password_hash)
-VALUES ('local', $1, $2, $3)
+INSERT INTO users (source, username, role, password_hash, name, email, must_change_password)
+VALUES ('local', @username, @role, @password_hash, @name, @email, @must_change_password)
+RETURNING *;
+
+-- LockGitLabUsername takes a transaction lock on one username of one GitLab
+-- instance, in any letter case. Every change that writes a GitLab row with
+-- that username takes it first, so a waiting row and a row with a GitLab
+-- user ID never get the same username.
+-- name: LockGitLabUsername :exec
+SELECT pg_advisory_xact_lock(@lock_class::integer, hashtext(@gitlab_issuer::text || ' ' || lower(@username::text)));
+
+-- name: CountGitLabUsername :one
+SELECT count(*) FROM users
+WHERE source = 'gitlab' AND gitlab_issuer = @gitlab_issuer AND lower(username) = lower(@username);
+
+-- CreatePendingGitLabUser adds a GitLab user who has not signed in yet.
+-- name: CreatePendingGitLabUser :one
+INSERT INTO users (source, gitlab_issuer, username, role)
+VALUES ('gitlab', @gitlab_issuer, @username, @role)
+RETURNING *;
+
+-- name: GetGitLabUserForUpdate :one
+SELECT * FROM users
+WHERE source = 'gitlab' AND gitlab_issuer = @gitlab_issuer AND gitlab_user_id = @gitlab_user_id
+FOR UPDATE;
+
+-- name: GetPendingGitLabUserForUpdate :one
+SELECT * FROM users
+WHERE source = 'gitlab' AND gitlab_issuer = @gitlab_issuer AND gitlab_user_id IS NULL
+  AND lower(username) = lower(@username)
+FOR UPDATE;
+
+-- BindGitLabUser gives a waiting row its GitLab user, with the username,
+-- name and e-mail from GitLab. The role stays; a disabled row stays
+-- disabled and gets no sign-in time.
+-- name: BindGitLabUser :one
+UPDATE users
+SET gitlab_user_id = @gitlab_user_id,
+    username       = @username,
+    name           = @name,
+    email          = @email,
+    last_login_at  = CASE WHEN disabled_at IS NULL THEN now() ELSE last_login_at END
+WHERE id = @id AND source = 'gitlab' AND gitlab_user_id IS NULL
 RETURNING *;
 
 -- UpsertGitLabUser records a GitLab sign-in. A new user always gets the
@@ -52,8 +97,12 @@ LIMIT @max_rows;
 -- and check that an administrator who can sign in remains. A concurrent
 -- change of the same rows waits, and the rows are checked again afterwards,
 -- so two such changes cannot both remove the last one.
+-- A GitLab administrator who has not signed in yet is left out: the row may
+-- never match anyone.
 -- name: LockSignInAdmins :many
-SELECT id, source FROM users WHERE role = 'admin' AND disabled_at IS NULL FOR UPDATE;
+SELECT id, source FROM users
+WHERE role = 'admin' AND disabled_at IS NULL AND (source = 'local' OR gitlab_user_id IS NOT NULL)
+FOR UPDATE;
 
 -- SetUserDisabled disables (keeping the first time) or enables a user.
 -- name: SetUserDisabled :one
@@ -73,6 +122,18 @@ UPDATE users SET role = @role WHERE id = @id RETURNING *;
 -- name: SetPassword :exec
 UPDATE users SET password_hash = @password_hash, must_change_password = @must_change
 WHERE id = @id AND source = 'local';
+
+-- ResetPassword sets a temporary password on a local account, which must be
+-- changed at the next sign-in, and clears the count of wrong codes.
+-- name: ResetPassword :one
+UPDATE users SET password_hash = @password_hash, must_change_password = true, mfa_failed_attempts = 0
+WHERE id = @id AND source = 'local'
+RETURNING *;
+
+-- name: SetUserProfile :one
+UPDATE users SET name = @name, email = @email
+WHERE id = @id AND source = 'local'
+RETURNING *;
 
 -- name: SetPendingTOTP :exec
 UPDATE users SET totp_secret_enc = @secret_enc, totp_enabled_at = NULL, totp_last_step = 0

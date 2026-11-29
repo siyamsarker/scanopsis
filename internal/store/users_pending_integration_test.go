@@ -1,0 +1,345 @@
+// Copyright 2026 Siyam Sarker
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build integration
+
+package store_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/siyamsarker/scanopsis/internal/store"
+	"github.com/siyamsarker/scanopsis/internal/store/storetest"
+)
+
+// pgCode returns the PostgreSQL error code of err, or "".
+func pgCode(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}
+
+func addPending(t *testing.T, pool *pgxpool.Pool, issuer, username, role string) store.User {
+	t.Helper()
+	u, err := store.CreatePendingGitLabUser(context.Background(), pool, issuer, username, role)
+	if err != nil {
+		t.Fatalf("CreatePendingGitLabUser(%q): %v", username, err)
+	}
+	return u
+}
+
+func signIn(t *testing.T, pool *pgxpool.Pool, id int64, username string, signUp bool) (store.GitLabSignInResult, error) {
+	t.Helper()
+	return store.SignInGitLabUser(context.Background(), pool, store.GitLabSignIn{
+		Issuer: testIssuer, UserID: id, Username: username,
+		Name: "Name " + username, Email: username + "@example.com", SignUp: signUp,
+	})
+}
+
+// TestPendingGitLabRows: the schema lets a GitLab row wait for its GitLab
+// user ID, and keeps every rule it had: a local row never has one, one row
+// per GitLab user, and one waiting row per GitLab instance and username in
+// any letter case.
+func TestPendingGitLabRows(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := storetest.New(t)
+	exec := func(sql string, args ...any) error {
+		_, err := pool.Exec(ctx, sql, args...)
+		return err
+	}
+	if err := exec(`INSERT INTO users (source, gitlab_issuer, username, role) VALUES ('gitlab', $1, 'bob', 'viewer')`, testIssuer); err != nil {
+		t.Fatalf("pending row: %v", err)
+	}
+	for name, c := range map[string]struct {
+		sql  string
+		args []any
+		code string
+	}{
+		"local row with a GitLab user ID": {`INSERT INTO users (source, username, role, password_hash, gitlab_user_id) VALUES ('local', 'x', 'viewer', 'h', 3)`, nil, "23514"},
+		"GitLab row without an instance":  {`INSERT INTO users (source, username, role) VALUES ('gitlab', 'carol', 'viewer')`, nil, "23514"},
+		"second waiting row, other case":  {`INSERT INTO users (source, gitlab_issuer, username, role) VALUES ('gitlab', $1, 'BOB', 'admin')`, []any{testIssuer}, "23505"},
+		"second row of one GitLab user": {`INSERT INTO users (source, gitlab_issuer, gitlab_user_id, username, role) VALUES ('gitlab', $1, 9, 'x', 'viewer'), ('gitlab', $1, 9, 'y', 'viewer')`,
+			[]any{testIssuer}, "23505"},
+	} {
+		if err := exec(c.sql, c.args...); pgCode(err) != c.code {
+			t.Errorf("%s: %v, want code %s", name, err, c.code)
+		}
+	}
+	// The same name on another GitLab instance is another person.
+	if err := exec(`INSERT INTO users (source, gitlab_issuer, username, role) VALUES ('gitlab', 'https://other.example.com', 'bob', 'viewer')`); err != nil {
+		t.Fatalf("other instance: %v", err)
+	}
+}
+
+// TestMigration00017Down removes the waiting GitLab rows, which the older
+// schema cannot hold, and keeps every other row.
+func TestMigration00017Down(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool, p := atVersion(t, 17)
+	q := store.New(pool)
+	ada := upsert(t, q, 5, "ada")
+	addPending(t, pool, testIssuer, "bob", store.RoleAdmin)
+	if _, err := p.DownTo(ctx, 16); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM users"); n != 1 || count(t, pool, "SELECT count(*) FROM users WHERE id = $1", ada.ID) != 1 {
+		t.Fatalf("%d rows after down", n)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO users (source, gitlab_issuer, username, role) VALUES ('gitlab', $1, 'bob', 'viewer')`, testIssuer); pgCode(err) != "23514" {
+		t.Fatalf("a waiting row after down: %v", err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
+
+// TestCountsIgnoreWaitingAdmins: a GitLab administrator who has not signed
+// in yet may never match anyone, so neither the setup page nor the
+// administrator checks count them.
+func TestCountsIgnoreWaitingAdmins(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := storetest.New(t)
+	q := store.New(pool)
+	pending := addPending(t, pool, testIssuer, "bob", store.RoleAdmin)
+	if n, err := q.CountAdmins(ctx); err != nil || n != 0 {
+		t.Fatalf("CountAdmins = %d, %v; want 0", n, err)
+	}
+	root := mustLocal(t, q, "root", store.RoleAdmin)
+	if n, err := q.CountAdmins(ctx); err != nil || n != 1 {
+		t.Fatalf("CountAdmins = %d, %v; want 1", n, err)
+	}
+	failing := func(context.Context, *store.Queries) (store.SignInMethods, error) {
+		return store.SignInMethods{}, errors.New("the methods were asked")
+	}
+	// root is the last administrator: the waiting one does not count.
+	if _, err := store.SetUserDisabled(ctx, pool, root.ID, true, bothOn, nil); !errors.Is(err, store.ErrLastAdmin) {
+		t.Fatalf("disable root: %v, want ErrLastAdmin", err)
+	}
+	// Changing the waiting administrator is never refused, and needs no methods.
+	if _, err := store.SetUserRole(ctx, pool, pending.ID, store.RoleViewer, failing); err != nil {
+		t.Fatalf("demote: %v", err)
+	}
+	if _, err := store.SetUserRole(ctx, pool, pending.ID, store.RoleAdmin, failing); err != nil {
+		t.Fatalf("promote: %v", err)
+	}
+	if _, err := store.SetUserDisabled(ctx, pool, pending.ID, true, failing, nil); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	if _, err := store.DeleteUser(ctx, pool, pending.ID, failing, nil); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+}
+
+// TestCreatePendingGitLabUser refuses a username the GitLab instance already
+// has in Scanopsis, waiting or signed in, in any letter case.
+func TestCreatePendingGitLabUser(t *testing.T) {
+	t.Parallel()
+	pool := storetest.New(t)
+	q := store.New(pool)
+	upsert(t, q, 5, "ada")
+	bob := addPending(t, pool, testIssuer, "Bob", store.RoleAdmin)
+	if !bob.Pending() || bob.Source != "gitlab" || bob.Role != store.RoleAdmin || bob.GitlabIssuer.String != testIssuer || bob.Username != "Bob" {
+		t.Fatalf("pending row = %+v", bob)
+	}
+	for _, name := range []string{"bob", "BOB", "ada", "ADA"} {
+		if _, err := store.CreatePendingGitLabUser(context.Background(), pool, testIssuer, name, store.RoleViewer); !errors.Is(err, store.ErrUsernameTaken) {
+			t.Errorf("%s: %v, want ErrUsernameTaken", name, err)
+		}
+	}
+	addPending(t, pool, "https://other.example.com", "bob", store.RoleViewer)
+}
+
+// TestSignInGitLabUser covers the first and later sign-ins of a GitLab user.
+func TestSignInGitLabUser(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("signed in before", func(t *testing.T) {
+		t.Parallel()
+		pool := storetest.New(t)
+		q := store.New(pool)
+		ada := upsert(t, q, 5, "ada")
+		if _, err := q.SetUserRole(ctx, store.SetUserRoleParams{ID: ada.ID, Role: store.RoleAdmin}); err != nil {
+			t.Fatal(err)
+		}
+		r, err := signIn(t, pool, 5, "ada.l", false)
+		if err != nil || r.User.ID != ada.ID || r.User.Username != "ada.l" || r.User.Role != store.RoleAdmin || r.Bound || r.Created || !r.User.LastLoginAt.Valid {
+			t.Fatalf("result %+v, %v", r, err)
+		}
+	})
+
+	t.Run("added by an administrator", func(t *testing.T) {
+		t.Parallel()
+		pool := storetest.New(t)
+		bob := addPending(t, pool, testIssuer, "Bob", store.RoleAdmin)
+		r, err := signIn(t, pool, 7, "bob", false)
+		if err != nil || !r.Bound || r.Created || r.User.ID != bob.ID {
+			t.Fatalf("result %+v, %v", r, err)
+		}
+		u := r.User
+		if u.Pending() || u.GitlabUserID.Int64 != 7 || u.Username != "bob" || u.Name != "Name bob" || u.Email != "bob@example.com" ||
+			u.Role != store.RoleAdmin || !u.LastLoginAt.Valid {
+			t.Fatalf("bound row = %+v", u)
+		}
+		// Tied for good: the next sign-in finds it by the GitLab user ID.
+		if r, err := signIn(t, pool, 7, "robert", false); err != nil || r.User.ID != bob.ID || r.Bound {
+			t.Fatalf("second sign-in %+v, %v", r, err)
+		}
+		// Another GitLab user who now has the old name is someone else.
+		if _, err := signIn(t, pool, 8, "bob", false); !errors.Is(err, store.ErrNotAdded) {
+			t.Fatalf("other user: %v, want ErrNotAdded", err)
+		}
+	})
+
+	t.Run("sign-up", func(t *testing.T) {
+		t.Parallel()
+		pool := storetest.New(t)
+		if _, err := signIn(t, pool, 9, "carol", false); !errors.Is(err, store.ErrNotAdded) {
+			t.Fatalf("sign-up off: %v, want ErrNotAdded", err)
+		}
+		if n := count(t, pool, "SELECT count(*) FROM users"); n != 0 {
+			t.Fatalf("%d rows after a refusal", n)
+		}
+		r, err := signIn(t, pool, 9, "carol", true)
+		if err != nil || !r.Created || r.Bound || r.User.Role != store.RoleViewer || r.User.GitlabUserID.Int64 != 9 {
+			t.Fatalf("sign-up on: %+v, %v", r, err)
+		}
+	})
+
+	t.Run("disabled while waiting", func(t *testing.T) {
+		t.Parallel()
+		pool := storetest.New(t)
+		dan := addPending(t, pool, testIssuer, "dan", store.RoleViewer)
+		if _, err := store.SetUserDisabled(ctx, pool, dan.ID, true, bothOn, nil); err != nil {
+			t.Fatal(err)
+		}
+		r, err := signIn(t, pool, 11, "dan", true)
+		if err != nil || !r.Bound || !r.User.DisabledAt.Valid || r.User.LastLoginAt.Valid || r.User.GitlabUserID.Int64 != 11 {
+			t.Fatalf("result %+v, %v", r, err)
+		}
+	})
+
+	t.Run("renamed onto a waiting name", func(t *testing.T) {
+		t.Parallel()
+		pool := storetest.New(t)
+		q := store.New(pool)
+		ada := upsert(t, q, 5, "ada")
+		erin := addPending(t, pool, testIssuer, "erin", store.RoleAdmin)
+		// ada renamed herself erin in GitLab: she already has an account,
+		// which keeps its role, and the waiting row goes.
+		r, err := signIn(t, pool, 5, "Erin", false)
+		if err != nil || r.User.ID != ada.ID || r.User.Username != "Erin" || r.User.Role != store.RoleViewer ||
+			r.Replaced == nil || r.Replaced.ID != erin.ID {
+			t.Fatalf("result %+v, %v", r, err)
+		}
+		if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1", erin.ID); n != 0 {
+			t.Fatal("the waiting row is still there")
+		}
+	})
+
+	t.Run("other instance", func(t *testing.T) {
+		t.Parallel()
+		pool := storetest.New(t)
+		addPending(t, pool, "https://other.example.com", "fay", store.RoleAdmin)
+		if _, err := signIn(t, pool, 12, "fay", false); !errors.Is(err, store.ErrNotAdded) {
+			t.Fatalf("%v, want ErrNotAdded", err)
+		}
+	})
+}
+
+// TestSignInGitLabUserConcurrently: first sign-ins of one waiting user at
+// the same time tie one row, once.
+func TestSignInGitLabUserConcurrently(t *testing.T) {
+	t.Parallel()
+	pool := storetest.New(t)
+	gus := addPending(t, pool, testIssuer, "gus", store.RoleViewer)
+	const n = 8
+	results := make([]store.GitLabSignInResult, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			results[i], errs[i] = store.SignInGitLabUser(context.Background(), pool, store.GitLabSignIn{
+				Issuer: testIssuer, UserID: 13, Username: "gus", SignUp: true,
+			})
+		})
+	}
+	wg.Wait()
+	bound := 0
+	for i := range n {
+		if errs[i] != nil || results[i].User.ID != gus.ID || results[i].Created {
+			t.Fatalf("sign-in %d: %+v, %v", i, results[i], errs[i])
+		}
+		if results[i].Bound {
+			bound++
+		}
+	}
+	if bound != 1 || count(t, pool, "SELECT count(*) FROM users") != 1 {
+		t.Fatalf("bound %d times, %d rows", bound, count(t, pool, "SELECT count(*) FROM users"))
+	}
+}
+
+// TestCreateLocalUserAndPassword: a new local account must change its
+// temporary password, a duplicate name is refused, and a password reset
+// signs the account out everywhere.
+func TestCreateLocalUserAndPassword(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := storetest.New(t)
+	q := store.New(pool)
+	alice, err := store.CreateLocalUser(ctx, pool, store.CreateLocalUserParams{
+		Username: "alice", Role: store.RoleViewer, PasswordHash: text("h1"), Name: "Alice", Email: "alice@example.com", MustChangePassword: true,
+	})
+	if err != nil || !alice.MustChangePassword || alice.Name != "Alice" || alice.Email != "alice@example.com" || alice.Pending() {
+		t.Fatalf("created %+v, %v", alice, err)
+	}
+	if _, err := store.CreateLocalUser(ctx, pool, store.CreateLocalUserParams{Username: "alice", Role: store.RoleAdmin, PasswordHash: text("h2")}); !errors.Is(err, store.ErrUsernameTaken) {
+		t.Fatalf("duplicate: %v", err)
+	}
+
+	addSessionAndCodes(t, pool, alice.ID)
+	if _, err := q.RecordMFAFailure(ctx, alice.ID); err != nil {
+		t.Fatal(err)
+	}
+	u, err := store.ResetPassword(ctx, pool, alice.ID, "h4")
+	if err != nil || u.PasswordHash.String != "h4" || !u.MustChangePassword || u.MfaFailedAttempts != 0 {
+		t.Fatalf("reset %+v, %v", u, err)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM sessions WHERE user_id = $1", alice.ID); n != 0 {
+		t.Fatalf("%d sessions left", n)
+	}
+	ada := upsert(t, q, 5, "ada")
+	for _, id := range []int64{ada.ID, 999} {
+		if _, err := store.ResetPassword(ctx, pool, id, "h5"); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("reset %d: %v, want ErrNotFound", id, err)
+		}
+	}
+}
+
+// TestSetUserProfile changes the name and e-mail of local accounts only.
+func TestSetUserProfile(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := storetest.New(t)
+	q := store.New(pool)
+	root := mustLocal(t, q, "root", store.RoleAdmin)
+	u, err := store.SetUserProfile(ctx, pool, root.ID, "Root User", "root@example.com")
+	if err != nil || u.Name != "Root User" || u.Email != "root@example.com" {
+		t.Fatalf("%+v, %v", u, err)
+	}
+	ada := upsert(t, q, 5, "ada")
+	if _, err := store.SetUserProfile(ctx, pool, ada.ID, "x", ""); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("gitlab: %v, want ErrNotFound", err)
+	}
+}

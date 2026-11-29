@@ -11,10 +11,67 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countAdmins = `-- name: CountAdmins :one
-SELECT count(*) FROM users WHERE role = 'admin'
+const bindGitLabUser = `-- name: BindGitLabUser :one
+UPDATE users
+SET gitlab_user_id = $1,
+    username       = $2,
+    name           = $3,
+    email          = $4,
+    last_login_at  = CASE WHEN disabled_at IS NULL THEN now() ELSE last_login_at END
+WHERE id = $5 AND source = 'gitlab' AND gitlab_user_id IS NULL
+RETURNING id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer
 `
 
+type BindGitLabUserParams struct {
+	GitlabUserID pgtype.Int8
+	Username     string
+	Name         string
+	Email        string
+	ID           int64
+}
+
+// BindGitLabUser gives a waiting row its GitLab user, with the username,
+// name and e-mail from GitLab. The role stays; a disabled row stays
+// disabled and gets no sign-in time.
+func (q *Queries) BindGitLabUser(ctx context.Context, arg BindGitLabUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, bindGitLabUser,
+		arg.GitlabUserID,
+		arg.Username,
+		arg.Name,
+		arg.Email,
+		arg.ID,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Source,
+		&i.GitlabUserID,
+		&i.Username,
+		&i.Name,
+		&i.Email,
+		&i.Role,
+		&i.PasswordHash,
+		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.MustChangePassword,
+		&i.TotpSecretEnc,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.MfaFailedAttempts,
+		&i.DisabledAt,
+		&i.GitlabIssuer,
+	)
+	return i, err
+}
+
+const countAdmins = `-- name: CountAdmins :one
+SELECT count(*) FROM users
+WHERE role = 'admin' AND (source = 'local' OR gitlab_user_id IS NOT NULL)
+`
+
+// CountAdmins counts the administrators, disabled ones included. A GitLab
+// administrator who has not signed in yet is not counted: the row may never
+// match anyone.
 func (q *Queries) CountAdmins(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, countAdmins)
 	var count int64
@@ -22,20 +79,85 @@ func (q *Queries) CountAdmins(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countGitLabUsername = `-- name: CountGitLabUsername :one
+SELECT count(*) FROM users
+WHERE source = 'gitlab' AND gitlab_issuer = $1 AND lower(username) = lower($2)
+`
+
+type CountGitLabUsernameParams struct {
+	GitlabIssuer pgtype.Text
+	Username     string
+}
+
+func (q *Queries) CountGitLabUsername(ctx context.Context, arg CountGitLabUsernameParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countGitLabUsername, arg.GitlabIssuer, arg.Username)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createLocalUser = `-- name: CreateLocalUser :one
-INSERT INTO users (source, username, role, password_hash)
-VALUES ('local', $1, $2, $3)
+INSERT INTO users (source, username, role, password_hash, name, email, must_change_password)
+VALUES ('local', $1, $2, $3, $4, $5, $6)
 RETURNING id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer
 `
 
 type CreateLocalUserParams struct {
-	Username     string
-	Role         string
-	PasswordHash pgtype.Text
+	Username           string
+	Role               string
+	PasswordHash       pgtype.Text
+	Name               string
+	Email              string
+	MustChangePassword bool
 }
 
 func (q *Queries) CreateLocalUser(ctx context.Context, arg CreateLocalUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, createLocalUser, arg.Username, arg.Role, arg.PasswordHash)
+	row := q.db.QueryRow(ctx, createLocalUser,
+		arg.Username,
+		arg.Role,
+		arg.PasswordHash,
+		arg.Name,
+		arg.Email,
+		arg.MustChangePassword,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Source,
+		&i.GitlabUserID,
+		&i.Username,
+		&i.Name,
+		&i.Email,
+		&i.Role,
+		&i.PasswordHash,
+		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.MustChangePassword,
+		&i.TotpSecretEnc,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.MfaFailedAttempts,
+		&i.DisabledAt,
+		&i.GitlabIssuer,
+	)
+	return i, err
+}
+
+const createPendingGitLabUser = `-- name: CreatePendingGitLabUser :one
+INSERT INTO users (source, gitlab_issuer, username, role)
+VALUES ('gitlab', $1, $2, $3)
+RETURNING id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer
+`
+
+type CreatePendingGitLabUserParams struct {
+	GitlabIssuer pgtype.Text
+	Username     string
+	Role         string
+}
+
+// CreatePendingGitLabUser adds a GitLab user who has not signed in yet.
+func (q *Queries) CreatePendingGitLabUser(ctx context.Context, arg CreatePendingGitLabUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, createPendingGitLabUser, arg.GitlabIssuer, arg.Username, arg.Role)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -105,12 +227,85 @@ func (q *Queries) EnableTOTP(ctx context.Context, arg EnableTOTPParams) error {
 	return err
 }
 
+const getGitLabUserForUpdate = `-- name: GetGitLabUserForUpdate :one
+SELECT id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer FROM users
+WHERE source = 'gitlab' AND gitlab_issuer = $1 AND gitlab_user_id = $2
+FOR UPDATE
+`
+
+type GetGitLabUserForUpdateParams struct {
+	GitlabIssuer pgtype.Text
+	GitlabUserID pgtype.Int8
+}
+
+func (q *Queries) GetGitLabUserForUpdate(ctx context.Context, arg GetGitLabUserForUpdateParams) (User, error) {
+	row := q.db.QueryRow(ctx, getGitLabUserForUpdate, arg.GitlabIssuer, arg.GitlabUserID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Source,
+		&i.GitlabUserID,
+		&i.Username,
+		&i.Name,
+		&i.Email,
+		&i.Role,
+		&i.PasswordHash,
+		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.MustChangePassword,
+		&i.TotpSecretEnc,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.MfaFailedAttempts,
+		&i.DisabledAt,
+		&i.GitlabIssuer,
+	)
+	return i, err
+}
+
 const getLocalUserByUsername = `-- name: GetLocalUserByUsername :one
 SELECT id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer FROM users WHERE source = 'local' AND username = $1
 `
 
 func (q *Queries) GetLocalUserByUsername(ctx context.Context, username string) (User, error) {
 	row := q.db.QueryRow(ctx, getLocalUserByUsername, username)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Source,
+		&i.GitlabUserID,
+		&i.Username,
+		&i.Name,
+		&i.Email,
+		&i.Role,
+		&i.PasswordHash,
+		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.MustChangePassword,
+		&i.TotpSecretEnc,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.MfaFailedAttempts,
+		&i.DisabledAt,
+		&i.GitlabIssuer,
+	)
+	return i, err
+}
+
+const getPendingGitLabUserForUpdate = `-- name: GetPendingGitLabUserForUpdate :one
+SELECT id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer FROM users
+WHERE source = 'gitlab' AND gitlab_issuer = $1 AND gitlab_user_id IS NULL
+  AND lower(username) = lower($2)
+FOR UPDATE
+`
+
+type GetPendingGitLabUserForUpdateParams struct {
+	GitlabIssuer pgtype.Text
+	Username     string
+}
+
+func (q *Queries) GetPendingGitLabUserForUpdate(ctx context.Context, arg GetPendingGitLabUserForUpdateParams) (User, error) {
+	row := q.db.QueryRow(ctx, getPendingGitLabUserForUpdate, arg.GitlabIssuer, arg.Username)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -300,8 +495,29 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 	return items, nil
 }
 
+const lockGitLabUsername = `-- name: LockGitLabUsername :exec
+SELECT pg_advisory_xact_lock($1::integer, hashtext($2::text || ' ' || lower($3::text)))
+`
+
+type LockGitLabUsernameParams struct {
+	LockClass    int32
+	GitlabIssuer string
+	Username     string
+}
+
+// LockGitLabUsername takes a transaction lock on one username of one GitLab
+// instance, in any letter case. Every change that writes a GitLab row with
+// that username takes it first, so a waiting row and a row with a GitLab
+// user ID never get the same username.
+func (q *Queries) LockGitLabUsername(ctx context.Context, arg LockGitLabUsernameParams) error {
+	_, err := q.db.Exec(ctx, lockGitLabUsername, arg.LockClass, arg.GitlabIssuer, arg.Username)
+	return err
+}
+
 const lockSignInAdmins = `-- name: LockSignInAdmins :many
-SELECT id, source FROM users WHERE role = 'admin' AND disabled_at IS NULL FOR UPDATE
+SELECT id, source FROM users
+WHERE role = 'admin' AND disabled_at IS NULL AND (source = 'local' OR gitlab_user_id IS NOT NULL)
+FOR UPDATE
 `
 
 type LockSignInAdminsRow struct {
@@ -315,6 +531,8 @@ type LockSignInAdminsRow struct {
 // and check that an administrator who can sign in remains. A concurrent
 // change of the same rows waits, and the rows are checked again afterwards,
 // so two such changes cannot both remove the last one.
+// A GitLab administrator who has not signed in yet is left out: the row may
+// never match anyone.
 func (q *Queries) LockSignInAdmins(ctx context.Context) ([]LockSignInAdminsRow, error) {
 	rows, err := q.db.Query(ctx, lockSignInAdmins)
 	if err != nil {
@@ -357,6 +575,44 @@ UPDATE users SET mfa_failed_attempts = 0 WHERE id = $1
 func (q *Queries) ResetMFAFailures(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, resetMFAFailures, id)
 	return err
+}
+
+const resetPassword = `-- name: ResetPassword :one
+UPDATE users SET password_hash = $1, must_change_password = true, mfa_failed_attempts = 0
+WHERE id = $2 AND source = 'local'
+RETURNING id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer
+`
+
+type ResetPasswordParams struct {
+	PasswordHash pgtype.Text
+	ID           int64
+}
+
+// ResetPassword sets a temporary password on a local account, which must be
+// changed at the next sign-in, and clears the count of wrong codes.
+func (q *Queries) ResetPassword(ctx context.Context, arg ResetPasswordParams) (User, error) {
+	row := q.db.QueryRow(ctx, resetPassword, arg.PasswordHash, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Source,
+		&i.GitlabUserID,
+		&i.Username,
+		&i.Name,
+		&i.Email,
+		&i.Role,
+		&i.PasswordHash,
+		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.MustChangePassword,
+		&i.TotpSecretEnc,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.MfaFailedAttempts,
+		&i.DisabledAt,
+		&i.GitlabIssuer,
+	)
+	return i, err
 }
 
 const resetTOTP = `-- name: ResetTOTP :exec
@@ -416,6 +672,43 @@ type SetUserDisabledParams struct {
 // SetUserDisabled disables (keeping the first time) or enables a user.
 func (q *Queries) SetUserDisabled(ctx context.Context, arg SetUserDisabledParams) (User, error) {
 	row := q.db.QueryRow(ctx, setUserDisabled, arg.Disabled, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Source,
+		&i.GitlabUserID,
+		&i.Username,
+		&i.Name,
+		&i.Email,
+		&i.Role,
+		&i.PasswordHash,
+		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.MustChangePassword,
+		&i.TotpSecretEnc,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.MfaFailedAttempts,
+		&i.DisabledAt,
+		&i.GitlabIssuer,
+	)
+	return i, err
+}
+
+const setUserProfile = `-- name: SetUserProfile :one
+UPDATE users SET name = $1, email = $2
+WHERE id = $3 AND source = 'local'
+RETURNING id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer
+`
+
+type SetUserProfileParams struct {
+	Name  string
+	Email string
+	ID    int64
+}
+
+func (q *Queries) SetUserProfile(ctx context.Context, arg SetUserProfileParams) (User, error) {
+	row := q.db.QueryRow(ctx, setUserProfile, arg.Name, arg.Email, arg.ID)
 	var i User
 	err := row.Scan(
 		&i.ID,

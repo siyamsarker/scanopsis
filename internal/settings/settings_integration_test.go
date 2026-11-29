@@ -299,6 +299,13 @@ func TestIntegrationGuardLocalSwitch(t *testing.T) {
 	off := map[string]any{"auth.local_login_enabled": false}
 	e.refused(t, off, "auth.local_login_enabled", needGitLabAdmin)
 
+	// A GitLab administrator who has not signed in yet may never match
+	// anyone: they do not count.
+	if _, err := store.CreatePendingGitLabUser(context.Background(), e.pool, "https://gitlab.example.com", "bob", store.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	e.refused(t, off, "auth.local_login_enabled", needGitLabAdmin)
+
 	e.gitlabAdmin(t, "ada", 5)
 	e.mustSave(t, off)
 	if e.svc.Current().LocalLoginEnabled {
