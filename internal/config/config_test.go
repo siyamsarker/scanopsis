@@ -308,3 +308,53 @@ func TestConfigBackupDir(t *testing.T) {
 		t.Errorf("relative path error = %v", err)
 	}
 }
+
+func TestSeeds(t *testing.T) {
+	// Seeds reads the setting variables as Load does, without the variables
+	// only the server needs.
+	files := map[string]string{"/run/secrets/gitlab": "s3cret\n", "/run/secrets/empty": "\n"}
+	readFile := func(p string) ([]byte, error) {
+		if v, ok := files[p]; ok {
+			return []byte(v), nil
+		}
+		return nil, fs.ErrNotExist
+	}
+	seeds := func(env map[string]string) (map[string]any, error) {
+		return Seeds(func(k string) string { return env[k] }, readFile)
+	}
+	env := map[string]string{
+		"SCANOPSIS_GITLAB_URL": "https://gitlab.example.com/", "SCANOPSIS_GITLAB_CLIENT_ID": " cid ",
+		"SCANOPSIS_GITLAB_CLIENT_SECRET_FILE": "/run/secrets/gitlab", "SCANOPSIS_GITLAB_LOGIN_ENABLED": "true",
+		"SCANOPSIS_LOCAL_LOGIN_ENABLED": "", "SCANOPSIS_SESSION_IDLE_TIMEOUT": " ",
+	}
+	got, err := seeds(env)
+	want := map[string]any{
+		"gitlab.url": "https://gitlab.example.com", "gitlab.client_id": "cid", "gitlab.client_secret": "s3cret",
+		"auth.gitlab_login_enabled": true,
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Seeds = %v, %v; want %v", got, err, want)
+	}
+	c, err := load(t, with(minimal(), "SCANOPSIS_GITLAB_URL", "https://gitlab.example.com/", "SCANOPSIS_GITLAB_CLIENT_ID", " cid ",
+		"SCANOPSIS_GITLAB_CLIENT_SECRET_FILE", "/run/secrets/gitlab", "SCANOPSIS_GITLAB_LOGIN_ENABLED", "true"), files)
+	if err != nil || !reflect.DeepEqual(c.Seeds, want) {
+		t.Fatalf("Load seeds = %v, %v", c, err)
+	}
+
+	// An empty secret file gives no secret, as for the server.
+	if got, err := seeds(map[string]string{"SCANOPSIS_GITLAB_CLIENT_SECRET_FILE": "/run/secrets/empty"}); err != nil || len(got) != 0 {
+		t.Fatalf("empty file: %v, %v", got, err)
+	}
+	for name, tt := range map[string]struct {
+		env  map[string]string
+		want string
+	}{
+		"bad switch":      {map[string]string{"SCANOPSIS_LOCAL_LOGIN_ENABLED": "maybe"}, `SCANOPSIS_LOCAL_LOGIN_ENABLED must be true or false, got "maybe"`},
+		"missing file":    {map[string]string{"SCANOPSIS_GITLAB_CLIENT_SECRET_FILE": "/nope"}, "SCANOPSIS_GITLAB_CLIENT_SECRET_FILE cannot be read"},
+		"URL with a path": {map[string]string{"SCANOPSIS_GITLAB_URL": "https://gitlab.example.com/x"}, "SCANOPSIS_GITLAB_URL must not contain a path"},
+	} {
+		if _, err := seeds(tt.env); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

@@ -63,6 +63,19 @@ func (c *Config) LogValue() slog.Value {
 	)
 }
 
+// Seeds reads the variables that seed the settings, exactly as Load does,
+// without the variables only the server needs. The command line uses it to
+// see the settings as the server would.
+func Seeds(getenv func(string) string, readFile func(string) ([]byte, error)) (map[string]any, error) {
+	l := loader{getenv: getenv, readFile: readFile}
+	m := map[string]any{}
+	l.seeds(m)
+	if err := errors.Join(l.errs...); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
 // Load reads the configuration. getenv and readFile are normally os.Getenv
 // and os.ReadFile; tests pass fakes. All problems are reported together.
 func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (*Config, error) {

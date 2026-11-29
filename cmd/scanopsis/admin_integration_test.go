@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -404,21 +406,43 @@ func TestIntegrationAdminKeepsAnAdministratorWhoCanSignIn(t *testing.T) {
 		}
 	}
 
-	// GitLab sign-in set up and switched on in the environment only.
-	gitlab := map[string]string{
-		"SCANOPSIS_GITLAB_URL": "https://gitlab.example.com", "SCANOPSIS_GITLAB_CLIENT_ID": "cid",
-		"SCANOPSIS_GITLAB_CLIENT_SECRET_FILE": "/run/secrets/gitlab", "SCANOPSIS_GITLAB_LOGIN_ENABLED": "true",
+	// The GitLab URL and Application ID saved and the switch saved on, the
+	// secret only in a file named by the environment. An empty file gives
+	// no secret, for the server and for the commands alike, so GitLab
+	// sign-in does not work.
+	for _, stmt := range []string{
+		`INSERT INTO settings (key, value, source, updated_by) VALUES ('gitlab.url', '"https://gitlab.example.com"', 'ui', 'local:root')`,
+		`INSERT INTO settings (key, value, source, updated_by) VALUES ('gitlab.client_id', '"cid"', 'ui', 'local:root')`,
+		`INSERT INTO settings (key, value, source, updated_by) VALUES ('auth.gitlab_login_enabled', 'true', 'ui', 'local:root')`,
+	} {
+		if _, err := e.pool.Exec(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for k, v := range gitlab {
-		e.env[k] = v
+	secretFile := filepath.Join(t.TempDir(), "gitlab")
+	if err := os.WriteFile(secretFile, []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	// A saved value wins over the environment, as in the server.
-	if _, err := e.pool.Exec(ctx, `INSERT INTO settings (key, value, source, updated_by) VALUES ('auth.gitlab_login_enabled', 'false', 'ui', 'local:root')`); err != nil {
+	e.env["SCANOPSIS_GITLAB_CLIENT_SECRET_FILE"] = secretFile
+	if code, _, errs := e.run("disable-user", "local:root"); code != 1 || !strings.Contains(errs, "no administrator could sign in afterwards") {
+		t.Fatalf("empty secret file: code %d stderr %q", code, errs)
+	}
+	// With a secret in the file, and the URL and Application ID next to it
+	// as the server requires, GitLab sign-in works...
+	if err := os.WriteFile(secretFile, []byte("app-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.env["SCANOPSIS_GITLAB_URL"] = "https://gitlab.example.com"
+	e.env["SCANOPSIS_GITLAB_CLIENT_ID"] = "cid"
+	// ...unless the switch is saved off, whatever the environment says.
+	e.env["SCANOPSIS_GITLAB_LOGIN_ENABLED"] = "true"
+	if _, err := e.pool.Exec(ctx, `UPDATE settings SET value = 'false' WHERE key = 'auth.gitlab_login_enabled'`); err != nil {
 		t.Fatal(err)
 	}
 	if code, _, errs := e.run("disable-user", "local:root"); code != 1 || !strings.Contains(errs, "no administrator could sign in afterwards") {
 		t.Fatalf("switch saved off: code %d stderr %q", code, errs)
 	}
+	// Without a saved switch the environment value applies.
 	if _, err := e.pool.Exec(ctx, `DELETE FROM settings WHERE key = 'auth.gitlab_login_enabled'`); err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +455,8 @@ func TestIntegrationAdminKeepsAnAdministratorWhoCanSignIn(t *testing.T) {
 	if code, _, errs := e.run("enable-user", "local:root"); code != 0 {
 		t.Fatalf("enable with a bad switch: code %d stderr %q", code, errs)
 	}
-	if code, _, errs := e.run("disable-user", "gitlab:ada"); code != 1 || !strings.Contains(errs, "SCANOPSIS_GITLAB_LOGIN_ENABLED") {
+	if code, _, errs := e.run("disable-user", "gitlab:ada"); code != 1 ||
+		!strings.Contains(errs, `scanopsis admin: disable-user: SCANOPSIS_GITLAB_LOGIN_ENABLED must be true or false, got "maybe"`) {
 		t.Fatalf("bad switch: code %d stderr %q", code, errs)
 	}
 }

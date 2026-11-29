@@ -23,6 +23,7 @@ import (
 
 	"github.com/siyamsarker/scanopsis/internal/audit"
 	"github.com/siyamsarker/scanopsis/internal/auth"
+	"github.com/siyamsarker/scanopsis/internal/config"
 	"github.com/siyamsarker/scanopsis/internal/ingest"
 	"github.com/siyamsarker/scanopsis/internal/settings"
 	"github.com/siyamsarker/scanopsis/internal/store"
@@ -194,10 +195,10 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 		},
 		resetMFA: func(ctx context.Context, id int64) error { return store.ResetMFA(ctx, pool, id) },
 		setDisabled: func(ctx context.Context, id int64, disabled bool) (store.User, error) {
-			return store.SetUserDisabled(ctx, pool, id, disabled, signInFromSettings(getenv))
+			return store.SetUserDisabled(ctx, pool, id, disabled, signInFromSettings(getenv, os.ReadFile))
 		},
 		deleteUser: func(ctx context.Context, id int64) (store.User, error) {
-			return store.DeleteUser(ctx, pool, id, signInFromSettings(getenv))
+			return store.DeleteUser(ctx, pool, id, signInFromSettings(getenv, os.ReadFile))
 		},
 		rawReport: q.ScanRawReport,
 		audit:     audit.New(q, slog.New(slog.NewTextHandler(stderr, nil))),
@@ -212,14 +213,19 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 // signInFromSettings reads the sign-in methods as the server would have them:
 // the saved settings, read in the transaction of the change once the
 // administrators are locked, so a settings change saved meanwhile counts,
-// and the environment for a setting without a saved value.
-func signInFromSettings(getenv func(string) string) store.SignInCheck {
+// and for a setting without a saved value the environment, read by the
+// server's own loader (files of _FILE variables included).
+func signInFromSettings(getenv func(string) string, readFile func(string) ([]byte, error)) store.SignInCheck {
 	return func(ctx context.Context, q *store.Queries) (store.SignInMethods, error) {
+		seeds, err := config.Seeds(getenv, readFile)
+		if err != nil {
+			return store.SignInMethods{}, err
+		}
 		rows, err := q.ListSettings(ctx)
 		if err != nil {
 			return store.SignInMethods{}, fmt.Errorf("read the settings: %w", err)
 		}
-		return settings.SignInFromRows(rows, getenv)
+		return settings.SignInFromRows(rows, seeds)
 	}
 }
 

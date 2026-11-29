@@ -18,15 +18,18 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pquerna/otp/totp"
 
 	"github.com/siyamsarker/scanopsis/internal/config"
+	"github.com/siyamsarker/scanopsis/internal/store"
 	"github.com/siyamsarker/scanopsis/internal/store/storetest"
 )
 
@@ -253,12 +256,14 @@ func TestIntegrationServerSetupAndTwoFactor(t *testing.T) {
 // backup folder and returns its base URL and log once it is ready.
 func startServer(t *testing.T, backupDir string) (string, *syncBuffer) {
 	t.Helper()
-	return startServerEnv(t, map[string]string{"SCANOPSIS_BACKUP_DIR": backupDir})
+	base, logs, _ := startServerEnv(t, map[string]string{"SCANOPSIS_BACKUP_DIR": backupDir})
+	return base, logs
 }
 
 // startServerEnv runs the server against the test's database with extra
-// environment variables and returns its base URL and log once it is ready.
-func startServerEnv(t *testing.T, extra map[string]string) (string, *syncBuffer) {
+// environment variables and returns its base URL, its log and the database
+// once it is ready.
+func startServerEnv(t *testing.T, extra map[string]string) (string, *syncBuffer, *pgxpool.Pool) {
 	t.Helper()
 	pool := storetest.New(t)
 	addr := freeAddr(t)
@@ -296,7 +301,7 @@ func startServerEnv(t *testing.T, extra map[string]string) (string, *syncBuffer)
 		if resp, err := http.DefaultClient.Do(req); err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
-				return base, logs
+				return base, logs, pool
 			}
 		}
 		if time.Now().After(deadline) {
@@ -360,7 +365,7 @@ func TestIntegrationGitLabSignInSwitch(t *testing.T) {
 			if tt.value != "" {
 				vars["SCANOPSIS_GITLAB_LOGIN_ENABLED"] = tt.value
 			}
-			base, _ := startServerEnv(t, vars)
+			base, _, _ := startServerEnv(t, vars)
 			c := &client{t: t, base: base}
 			if code, body := c.do("GET", "/api/v1/auth/methods", nil); code != 200 || body["gitlab"] != tt.enabled || body["local"] != true {
 				t.Fatalf("methods = %d %v", code, body)
@@ -386,5 +391,75 @@ func TestIntegrationGitLabSignInSwitch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// signedInAdmin finishes the setup as root, with two-factor sign-in, and
+// returns the client with root's session.
+func signedInAdmin(t *testing.T, base string, logs *syncBuffer) *client {
+	t.Helper()
+	c := &client{t: t, base: base}
+	token := setupToken(t, logs.String())
+	if code, body := c.do("POST", "/api/v1/setup", map[string]string{"token": token, "username": "root", "password": "a long enough password"}); code != 204 {
+		t.Fatalf("setup = %d %v", code, body)
+	}
+	code, enr := c.do("POST", "/api/v1/auth/mfa/enrollment", nil)
+	secret, _ := enr["secret"].(string)
+	if code != 200 || secret == "" {
+		t.Fatalf("enrolment = %d %v", code, enr)
+	}
+	otp, err := totp.GenerateCode(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, body := c.do("POST", "/api/v1/auth/mfa/enrollment/confirm", map[string]string{"code": otp}); code != 200 {
+		t.Fatalf("confirm = %d %v", code, body)
+	}
+	return c
+}
+
+// TestIntegrationUsersKeepAnAdministratorWhoCanSignIn drives the Users
+// endpoints of the running server: with local sign-in off, root's session
+// still works, but the only GitLab administrator can be neither demoted,
+// disabled nor deleted. With local sign-in on again, she can.
+func TestIntegrationUsersKeepAnAdministratorWhoCanSignIn(t *testing.T) {
+	base, logs, pool := startServerEnv(t, map[string]string{"SCANOPSIS_BACKUP_DIR": t.TempDir()})
+	c := signedInAdmin(t, base, logs)
+	ctx := t.Context()
+	q := store.New(pool)
+	ada, err := q.UpsertGitLabUser(ctx, store.UpsertGitLabUserParams{
+		GitlabIssuer: pgtype.Text{String: "https://gitlab.example.com", Valid: true},
+		GitlabUserID: pgtype.Int8{Int64: 5, Valid: true}, Username: "ada", Name: "Ada", Email: "ada@example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.SetUserRole(ctx, store.SetUserRoleParams{ID: ada.ID, Role: store.RoleAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := c.do("PATCH", "/api/v1/settings", map[string]any{
+		"gitlab.url": "https://gitlab.example.com", "gitlab.client_id": "cid", "gitlab.client_secret": "a-client-secret",
+		"auth.gitlab_login_enabled": true, "auth.local_login_enabled": false,
+	}); code != 200 {
+		t.Fatalf("GitLab only = %d %v", code, body)
+	}
+
+	user := "/api/v1/users/" + strconv.FormatInt(ada.ID, 10)
+	for _, req := range []struct {
+		method string
+		body   any
+	}{{"PATCH", map[string]any{"role": "viewer"}}, {"PATCH", map[string]any{"disabled": true}}, {"DELETE", nil}} {
+		code, body := c.do(req.method, user, req.body)
+		e, _ := body["error"].(map[string]any)
+		if code != 409 || errCode(body) != "no_admin_can_sign_in" ||
+			e["message"] != "No administrator could sign in afterwards. Make another account that can sign in an administrator first." {
+			t.Fatalf("%s %v = %d %v", req.method, req.body, code, body)
+		}
+	}
+	if code, body := c.do("PATCH", "/api/v1/settings", map[string]any{"auth.local_login_enabled": true}); code != 200 {
+		t.Fatalf("local on = %d %v", code, body)
+	}
+	if code, body := c.do("PATCH", user, map[string]any{"role": "viewer"}); code != 200 || body["role"] != "viewer" {
+		t.Fatalf("demote with local on = %d %v", code, body)
 	}
 }

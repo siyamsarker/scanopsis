@@ -416,7 +416,7 @@ func TestIntegrationSettingsAndUserChangesRace(t *testing.T) {
 		if err != nil {
 			return store.SignInMethods{}, err
 		}
-		return SignInFromRows(rows, func(string) string { return "" })
+		return SignInFromRows(rows, nil)
 	}
 	for round := range 20 {
 		start := make(chan struct{})

@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -379,57 +377,60 @@ func (s *Service) HoldSignIn(fn func(store.SignInMethods) error) error {
 }
 
 // SignInFromRows works out the sign-in methods from the saved settings rows
-// and, for a setting without a row, the environment, then the default, as
-// the server does at start. It does not decrypt the GitLab secret: a saved
-// one is never empty, so its row is enough. The command line uses it, as it
-// has no settings service; getenv reads its environment.
-func SignInFromRows(rows []store.Setting, getenv func(string) string) (store.SignInMethods, error) {
+// and, for a setting without a row, the environment seeds (as config.Seeds
+// reads them), then the default, as the server does at start. It does not
+// decrypt the GitLab secret: a saved one is never empty, so its row is
+// enough. The command line uses it, as it has no settings service.
+func SignInFromRows(rows []store.Setting, seeds map[string]any) (store.SignInMethods, error) {
 	saved := make(map[string]store.Setting, len(rows))
 	for _, r := range rows {
 		saved[r.Key] = r
 	}
-	switchOn := func(key string) (bool, error) {
-		d := definitionByKey[key]
-		if r, ok := saved[key]; ok {
-			var b bool
-			if err := json.Unmarshal(r.Value, &b); err != nil {
-				return false, fmt.Errorf("setting %s has an invalid stored value: %w", key, err)
-			}
-			return b, nil
-		}
-		if v := strings.TrimSpace(getenv(d.EnvVar)); v != "" {
-			b, err := strconv.ParseBool(v)
-			if err != nil {
-				return false, fmt.Errorf("%s must be true or false, got %q", d.EnvVar, v)
-			}
-			return b, nil
-		}
-		return d.Default.(bool), nil
-	}
-	set := func(key string) bool {
+	// value returns the effective value of a setting; for a saved secret,
+	// whether it is set.
+	value := func(key string) (any, error) {
 		d := definitionByKey[key]
 		if r, ok := saved[key]; ok {
 			if d.Secret {
-				return len(r.SecretEnc) > 0
+				return len(r.SecretEnc) > 0, nil
 			}
-			var v string
-			return json.Unmarshal(r.Value, &v) == nil && strings.TrimSpace(v) != ""
+			var raw any
+			if err := json.Unmarshal(r.Value, &raw); err != nil {
+				return nil, fmt.Errorf("setting %s has an unreadable stored value: %w", key, err)
+			}
+			v, err := coerce(d, raw)
+			if err != nil {
+				return nil, fmt.Errorf("setting %s has an invalid stored value: %w", key, err)
+			}
+			return v, nil
 		}
-		if strings.TrimSpace(getenv(d.EnvVar)) != "" {
-			return true
+		if raw, ok := seeds[key]; ok {
+			v, err := coerce(d, raw)
+			if err != nil {
+				return nil, fmt.Errorf("%s from %s: %w", key, d.EnvVar, err)
+			}
+			if d.Secret {
+				return v != "", nil
+			}
+			return v, nil
 		}
-		return d.Secret && strings.TrimSpace(getenv(d.EnvVar+"_FILE")) != ""
+		if d.Secret {
+			return false, nil
+		}
+		return coerce(d, d.Default)
 	}
-	local, err := switchOn(KeyLocalLoginEnabled)
-	if err != nil {
-		return store.SignInMethods{}, err
+	var vals [5]any
+	for i, key := range []string{KeyLocalLoginEnabled, KeyGitLabLoginEnabled, KeyGitLabURL, KeyGitLabClientID, KeyGitLabClientSecret} {
+		v, err := value(key)
+		if err != nil {
+			return store.SignInMethods{}, err
+		}
+		vals[i] = v
 	}
-	gitlab, err := switchOn(KeyGitLabLoginEnabled)
-	if err != nil {
-		return store.SignInMethods{}, err
-	}
-	gitlab = gitlab && set(KeyGitLabURL) && set(KeyGitLabClientID) && set(KeyGitLabClientSecret)
-	return store.SignInMethods{Local: local, GitLab: gitlab}, nil
+	return store.SignInMethods{
+		Local:  vals[0].(bool),
+		GitLab: vals[1].(bool) && vals[2].(string) != "" && vals[3].(string) != "" && vals[4].(bool),
+	}, nil
 }
 
 // Current returns the current settings without locking or any query.
