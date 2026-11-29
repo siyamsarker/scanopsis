@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/oauth2"
 
 	"github.com/siyamsarker/scanopsis/internal/audit"
@@ -47,13 +46,20 @@ const (
 	loginFailed          = "login_failed"
 	// loginNotEnabled: GitLab sign-in is switched off or not configured.
 	loginNotEnabled = "not_enabled"
-	loginDisabled   = reasonDisabled
+	// loginNotAdded: no administrator added the GitLab user, and GitLab
+	// sign-up is off.
+	loginNotAdded = "not_added"
+	loginDisabled = reasonDisabled
 )
 
-// GitLabUserStore stores signed-in GitLab users. *store.Queries satisfies it.
+// GitLabUserStore finds or creates the account of a GitLab user who signed
+// in (see store.SignInGitLabUser).
 type GitLabUserStore interface {
-	UpsertGitLabUser(ctx context.Context, arg store.UpsertGitLabUserParams) (store.User, error)
+	SignInGitLabUser(ctx context.Context, in store.GitLabSignIn) (store.GitLabSignInResult, error)
 }
+
+// actorSystem names the server itself in the audit log.
+const actorSystem = "system"
 
 // GitLabOptions configures GitLab sign-in.
 type GitLabOptions struct {
@@ -70,6 +76,9 @@ type GitLabOptions struct {
 	// paths, compared case-sensitively; members of a subgroup also match). Empty
 	// allows any GitLab user.
 	AllowedGroups []string
+	// SignUp gives a GitLab user whom no administrator added a viewer
+	// account at the first sign-in; without it such a user is refused.
+	SignUp bool
 	// HTTPClient is used for discovery, keys, token and userinfo requests. Nil
 	// means http.DefaultClient.
 	HTTPClient *http.Client
@@ -269,6 +278,9 @@ type failure struct {
 	err      error
 	username string
 	gitlabID int64
+	// bound is true when the sign-in tied an account an administrator added
+	// to the user before it failed.
+	bound bool
 	// verified is true once the ID token was verified; only then is the
 	// failure worth an audit event (before that, anyone can forge requests).
 	verified bool
@@ -287,10 +299,14 @@ func (g *GitLab) CallbackHandler() http.Handler {
 		if f != nil {
 			g.log.WarnContext(ctx, "GitLab sign-in failed", "reason", f.code, "error", f.err)
 			if f.verified {
-				g.audit.Record(ctx, "gitlab:"+f.username, audit.ActionLoginFailed, map[string]any{
+				detail := map[string]any{
 					"method": "gitlab", "reason": f.code, "ip": g.clientIP(r).String(),
 					"username": f.username, "gitlab_user_id": f.gitlabID,
-				})
+				}
+				if f.bound {
+					detail["bound"] = true
+				}
+				g.audit.Record(ctx, "gitlab:"+f.username, audit.ActionLoginFailed, detail)
 			}
 			http.Redirect(w, r, "/login?error="+url.QueryEscape(f.code), http.StatusFound)
 			return
@@ -380,24 +396,36 @@ func (g *GitLab) complete(w http.ResponseWriter, r *http.Request) (string, *fail
 
 	// The user is identified by this GitLab instance and the id there: the
 	// same id on another instance is another person.
-	user, err := g.users.UpsertGitLabUser(ctx, store.UpsertGitLabUserParams{
-		GitlabIssuer: pgtype.Text{String: g.opts.IssuerURL, Valid: true},
-		GitlabUserID: pgtype.Int8{Int64: id, Valid: true},
-		Username:     username,
-		Name:         claims.Name,
-		Email:        claims.Email,
+	res, err := g.users.SignInGitLabUser(ctx, store.GitLabSignIn{
+		Issuer: g.opts.IssuerURL, UserID: id, Username: username,
+		Name: claims.Name, Email: claims.Email, SignUp: g.opts.SignUp,
 	})
+	if errors.Is(err, store.ErrNotAdded) {
+		return fail(loginNotAdded, err)
+	}
 	if err != nil {
 		return fail(loginFailed, fmt.Errorf("store user: %w", err))
 	}
+	if p := res.Replaced; p != nil {
+		g.audit.Record(r.Context(), actorSystem, audit.ActionUserDeleted, map[string]any{
+			"user_id": p.ID, "username": p.Username, "source": p.Source,
+			"reason": "the GitLab user with this username already has an account",
+		})
+	}
+	user := res.User
 	if user.DisabledAt.Valid {
-		return fail(loginDisabled, errors.New("the account is disabled"))
+		_, f := fail(loginDisabled, errors.New("the account is disabled"))
+		f.bound = res.Bound
+		return "", f
 	}
 	if err := g.sessions.Start(w, r, user.ID); err != nil {
 		return fail(loginFailed, fmt.Errorf("start session: %w", err))
 	}
-	g.audit.Record(r.Context(), "gitlab:"+username, audit.ActionLoginSucceeded,
-		map[string]any{"method": "gitlab", "username": username, "gitlab_user_id": id, "ip": g.clientIP(r).String()})
+	detail := map[string]any{"method": "gitlab", "username": username, "gitlab_user_id": id, "ip": g.clientIP(r).String()}
+	if res.Bound {
+		detail["bound"] = true
+	}
+	g.audit.Record(r.Context(), "gitlab:"+username, audit.ActionLoginSucceeded, detail)
 	return c.ReturnTo, nil
 }
 

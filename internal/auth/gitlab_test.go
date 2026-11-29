@@ -38,23 +38,27 @@ var (
 
 type userStore struct {
 	mu       sync.Mutex
-	calls    []store.UpsertGitLabUserParams
+	calls    []store.GitLabSignIn
 	err      error
 	disabled bool
+	// bound reports the sign-in as the first of a user an administrator
+	// added; replaced reports a waiting row that was removed.
+	bound    bool
+	replaced *store.User
 }
 
-func (s *userStore) UpsertGitLabUser(_ context.Context, arg store.UpsertGitLabUserParams) (store.User, error) {
+func (s *userStore) SignInGitLabUser(_ context.Context, in store.GitLabSignIn) (store.GitLabSignInResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
-		return store.User{}, s.err
+		return store.GitLabSignInResult{}, s.err
 	}
-	s.calls = append(s.calls, arg)
-	u := store.User{ID: 1000 + arg.GitlabUserID.Int64, Username: arg.Username}
+	s.calls = append(s.calls, in)
+	u := store.User{ID: 1000 + in.UserID, Username: in.Username}
 	if s.disabled {
 		u.DisabledAt = pgtype.Timestamptz{Time: time.Unix(1, 0), Valid: true}
 	}
-	return u, nil
+	return store.GitLabSignInResult{User: u, Bound: s.bound, Replaced: s.replaced}, nil
 }
 
 type sessions struct {
@@ -238,13 +242,12 @@ func TestSuccessfulSignIn(t *testing.T) {
 		t.Fatalf("upserts = %d", len(e.users.calls))
 	}
 	got := e.users.calls[0]
-	want := store.UpsertGitLabUserParams{
-		GitlabIssuer: pgtype.Text{String: e.fake.IssuerURL(), Valid: true},
-		GitlabUserID: got.GitlabUserID, Username: "alice", Name: "Alice Example",
-		Email: "alice@example.com",
+	want := store.GitLabSignIn{
+		Issuer: e.fake.IssuerURL(), UserID: 42, Username: "alice", Name: "Alice Example",
+		Email: "alice@example.com", SignUp: false,
 	}
-	if !got.GitlabUserID.Valid || got.GitlabUserID.Int64 != 42 || !reflect.DeepEqual(got, want) {
-		t.Errorf("upsert = %+v, want %+v", got, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("sign-in = %+v, want %+v", got, want)
 	}
 	if !reflect.DeepEqual(e.sessions.users, []int64{1042}) {
 		t.Errorf("sessions started for %v, want [1042]", e.sessions.users)
@@ -677,6 +680,68 @@ func TestDisabledGitLabUserIsRefused(t *testing.T) {
 		t.Fatalf("session started for a disabled user: %v", e.sessions.users)
 	}
 	if len(e.audit.events) != 1 || e.audit.events[0].Action != "login.failed" || e.audit.events[0].Detail["reason"] != "account_disabled" {
+		t.Fatalf("audit = %+v", e.audit.events)
+	}
+}
+
+// TestSignUpOption passes the sign-up switch to the store, which decides.
+func TestSignUpOption(t *testing.T) {
+	e := newEnv(t, func(o *auth.GitLabOptions) { o.SignUp = true })
+	e.wantRedirect(e.signIn(""), "/")
+	if len(e.users.calls) != 1 || !e.users.calls[0].SignUp {
+		t.Fatalf("calls = %+v", e.users.calls)
+	}
+}
+
+// TestNotAddedIsRefused: a GitLab user nobody added, while sign-up is off,
+// goes back to the sign-in page with not_added, audited as a failed
+// sign-in.
+func TestNotAddedIsRefused(t *testing.T) {
+	e := newEnv(t, nil)
+	e.users.err = store.ErrNotAdded
+	rec := e.signIn("/services")
+	e.wantRedirect(rec, "/login?error=not_added")
+	if len(e.sessions.users) != 0 {
+		t.Fatalf("session started: %v", e.sessions.users)
+	}
+	want := []event{{"gitlab:alice", "login.failed", map[string]any{"method": "gitlab", "username": "alice", "gitlab_user_id": int64(42), "reason": "not_added", "ip": "192.0.2.10"}}}
+	if !reflect.DeepEqual(e.audit.events, want) {
+		t.Errorf("audit = %+v", e.audit.events)
+	}
+}
+
+// TestFirstSignInOfAnAddedUser marks the sign-in that tied an account an
+// administrator added, also when that account is disabled.
+func TestFirstSignInOfAnAddedUser(t *testing.T) {
+	e := newEnv(t, nil)
+	e.users.bound = true
+	e.wantRedirect(e.signIn(""), "/")
+	if len(e.audit.events) != 1 || e.audit.events[0].Action != "login.succeeded" || e.audit.events[0].Detail["bound"] != true {
+		t.Fatalf("audit = %+v", e.audit.events)
+	}
+	e = newEnv(t, nil)
+	e.users.bound, e.users.disabled = true, true
+	e.wantRedirect(e.signIn(""), "/login?error=account_disabled")
+	if len(e.audit.events) != 1 || e.audit.events[0].Action != "login.failed" || e.audit.events[0].Detail["bound"] != true {
+		t.Fatalf("audit = %+v", e.audit.events)
+	}
+}
+
+// TestReplacedWaitingRowIsAudited records the removal of a waiting row,
+// which an administrator added, when its username turned out to belong to
+// someone who already has an account.
+func TestReplacedWaitingRowIsAudited(t *testing.T) {
+	e := newEnv(t, nil)
+	e.users.replaced = &store.User{ID: 7, Source: "gitlab", Username: "alice"}
+	e.wantRedirect(e.signIn(""), "/")
+	if len(e.audit.events) != 2 {
+		t.Fatalf("audit = %+v", e.audit.events)
+	}
+	want := event{"system", "user.deleted", map[string]any{
+		"user_id": int64(7), "username": "alice", "source": "gitlab",
+		"reason": "the GitLab user with this username already has an account",
+	}}
+	if !reflect.DeepEqual(e.audit.events[0], want) || e.audit.events[1].Action != "login.succeeded" {
 		t.Fatalf("audit = %+v", e.audit.events)
 	}
 }

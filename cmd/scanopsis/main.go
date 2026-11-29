@@ -194,9 +194,10 @@ func serveApp(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 			PublicURL:     cfg.PublicURL.String(),
 			Secure:        cfg.Secure(),
 			AllowedGroups: s.GitLabAllowedGroups,
+			SignUp:        s.GitLabSignupEnabled,
 			HTTPClient:    httpClient,
 			Logger:        log,
-		}, q, sessions, rec, resolver.IP))
+		}, gitlabUsers{pool}, sessions, rec, resolver.IP))
 	}
 	apply(snap)
 	conf.OnChange(apply)
@@ -388,6 +389,13 @@ func settingsTx(pool *pgxpool.Pool) func(context.Context, func(settings.Store) e
 	return func(ctx context.Context, fn func(settings.Store) error) error {
 		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return fn(store.New(tx)) })
 	}
+}
+
+// gitlabUsers gives GitLab sign-in the accounts of GitLab users.
+type gitlabUsers struct{ pool *pgxpool.Pool }
+
+func (g gitlabUsers) SignInGitLabUser(ctx context.Context, in store.GitLabSignIn) (store.GitLabSignInResult, error) {
+	return store.SignInGitLabUser(ctx, g.pool, in)
 }
 
 // userStore adapts the generated queries to the API's needs.

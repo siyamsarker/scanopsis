@@ -108,8 +108,15 @@ export interface paths {
          * @description On success, sets the session cookie and redirects to return_to. On
          *     failure, redirects to /login?error=<code> where code is one of
          *     access_denied, account_disabled, group_not_allowed, login_expired,
-         *     login_failed, or not_enabled when GitLab sign-in is turned off or not
-         *     configured.
+         *     login_failed, not_added when no administrator added the GitLab user
+         *     and GitLab sign-up is off, or not_enabled when GitLab sign-in is
+         *     turned off or not configured.
+         *
+         *     At the first sign-in, a GitLab user an administrator added by
+         *     username (in any letter case, on the same GitLab instance) is tied
+         *     to that account for good and gets the role the administrator chose.
+         *     Any other GitLab user gets a viewer account while GitLab sign-up
+         *     (auth.gitlab_signup_enabled) is on, and is refused otherwise.
          */
         get: operations["gitlabCallback"];
         put?: never;
