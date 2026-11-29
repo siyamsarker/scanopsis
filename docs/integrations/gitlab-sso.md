@@ -184,18 +184,19 @@ username you add:
   that sign-in with the GitLab user ID.
 
 A mistyped name could also belong to someone else on your GitLab. Remove an
-entry that is still waiting with **Delete user** if it is wrong. Scanopsis refuses
-to add a username that a GitLab user of the same GitLab URL already has in
-Scanopsis, waiting or signed in. If someone who already has an account renames
-themselves in GitLab to a username an administrator added, they keep their
-account and its role at the next sign-in, and Scanopsis removes the added
-entry; the audit log records that as deleted by Scanopsis, with the reason.
+entry that is still waiting with **Delete user** if it is wrong. Scanopsis
+refuses to add a username that a GitLab user of the same GitLab URL already
+has in Scanopsis, waiting or signed in. If someone who already has an account
+renames themselves in GitLab to a username an administrator added, they keep
+their account and its role at the next sign-in, and Scanopsis removes the
+added entry; the audit log records that as deleted by Scanopsis, with the
+reason.
 
 An entry that is still waiting can be made admin or viewer, disabled, enabled
 and deleted. It has no two-factor setup yet. A disabled entry keeps waiting:
 a sign-in with its username is refused as disabled, and the entry is tied to
-nobody until you enable it. If you later change the GitLab
-URL, waiting entries no longer match anyone: add those people again.
+nobody until you enable it. If you later change the GitLab URL, waiting
+entries no longer match anyone: add those people again.
 
 ### GitLab sign-up
 
