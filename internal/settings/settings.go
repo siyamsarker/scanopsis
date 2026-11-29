@@ -39,6 +39,9 @@ type Snapshot struct {
 	// GitLabLoginEnabled is the switch for GitLab sign-in; it also needs
 	// the GitLab credentials, see GitLabEnabled.
 	GitLabLoginEnabled bool
+	// GitLabSignupEnabled gives a GitLab user who was not added by an
+	// administrator a viewer account at the first sign-in.
+	GitLabSignupEnabled bool
 
 	SessionIdleTimeout     time.Duration
 	SessionAbsoluteTimeout time.Duration
@@ -318,6 +321,7 @@ func snapshotOf(e map[string]entry) Snapshot {
 		GitLabAllowedGroups:    e[KeyGitLabAllowedGroups].value.([]string),
 		LocalLoginEnabled:      e[KeyLocalLoginEnabled].value.(bool),
 		GitLabLoginEnabled:     e[KeyGitLabLoginEnabled].value.(bool),
+		GitLabSignupEnabled:    e[KeyGitLabSignupEnabled].value.(bool),
 		SessionIdleTimeout:     dur(KeySessionIdleTimeout),
 		SessionAbsoluteTimeout: dur(KeySessionAbsTimeout),
 

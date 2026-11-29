@@ -40,6 +40,7 @@ const (
 	KeyGitLabAllowedGroups = "gitlab.allowed_groups"
 	KeyLocalLoginEnabled   = "auth.local_login_enabled"
 	KeyGitLabLoginEnabled  = "auth.gitlab_login_enabled"
+	KeyGitLabSignupEnabled = "auth.gitlab_signup_enabled"
 	KeySessionIdleTimeout  = "session.idle_timeout"
 	KeySessionAbsTimeout   = "session.absolute_timeout"
 
@@ -109,6 +110,8 @@ var Definitions = []Definition{
 		Description: "Whether users can sign in with a local username and password."},
 	{Key: KeyGitLabLoginEnabled, EnvVar: "SCANOPSIS_GITLAB_LOGIN_ENABLED", Type: TypeBoolean, Default: false,
 		Description: "Whether users can sign in with their GitLab account. Also needs the GitLab URL, Application ID and Application secret."},
+	{Key: KeyGitLabSignupEnabled, EnvVar: "SCANOPSIS_GITLAB_SIGNUP_ENABLED", Type: TypeBoolean, Default: false,
+		Description: "Whether a GitLab user who was not added by an administrator gets a Viewer account at the first sign-in."},
 	{Key: KeySessionIdleTimeout, EnvVar: "SCANOPSIS_SESSION_IDLE_TIMEOUT", Type: TypeDuration, Default: "30m",
 		Description: "How long a session may stay unused before the user must sign in again, at least 5m, for example 30m."},
 	{Key: KeySessionAbsTimeout, EnvVar: "SCANOPSIS_SESSION_ABSOLUTE_TIMEOUT", Type: TypeDuration, Default: "12h",

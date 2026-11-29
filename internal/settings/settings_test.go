@@ -699,7 +699,7 @@ func TestFormatDuration(t *testing.T) {
 
 func TestDefinitions(t *testing.T) {
 	want := []string{"gitlab.url", "gitlab.client_id", "gitlab.client_secret", "gitlab.allowed_groups", "auth.local_login_enabled", "auth.gitlab_login_enabled",
-		"session.idle_timeout", "session.absolute_timeout",
+		"auth.gitlab_signup_enabled", "session.idle_timeout", "session.absolute_timeout",
 		"sonar.url", "sonar.token", "sonar.webhook_secret", "sonar.sync_interval", "ingest.allowed_namespaces", "ingest.protected_refs_only", "retention.days",
 		"backup.schedule_enabled", "backup.schedule_times", "backup.time_zone", "backup.keep_days"}
 	var got []string
@@ -1579,5 +1579,32 @@ func TestHoldSignIn(t *testing.T) {
 	}
 	if r := <-saved; r.err != nil || len(r.fields) != 0 || e.svc.Current().GitLabEnabled() {
 		t.Fatalf("the change after the hold: %v, %v", r.fields, r.err)
+	}
+}
+
+// TestGitLabSignupSwitch: GitLab sign-up is off unless saved on, or seeded
+// from SCANOPSIS_GITLAB_SIGNUP_ENABLED, and a save is audited as any other.
+func TestGitLabSignupSwitch(t *testing.T) {
+	d := definitionByKey[KeyGitLabSignupEnabled]
+	if d.Type != TypeBoolean || d.Default != false || d.EnvVar != "SCANOPSIS_GITLAB_SIGNUP_ENABLED" ||
+		d.Description != "Whether a GitLab user who was not added by an administrator gets a Viewer account at the first sign-in." {
+		t.Fatalf("definition = %+v", d)
+	}
+	if newEnv(t, nil).svc.Current().GitLabSignupEnabled {
+		t.Fatal("sign-up is on by default")
+	}
+	if !newEnv(t, map[string]any{KeyGitLabSignupEnabled: true}).svc.Current().GitLabSignupEnabled {
+		t.Fatal("the seed does not turn sign-up on")
+	}
+	e := newEnv(t, nil)
+	if code, body := e.patch(t, `{"auth.gitlab_signup_enabled":true}`); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	if !e.svc.Current().GitLabSignupEnabled {
+		t.Fatal("the save did not turn sign-up on")
+	}
+	want := []map[string]any{{"key": "auth.gitlab_signup_enabled", "from": false, "to": true}}
+	if n := len(e.rec.events); n != 1 || !reflect.DeepEqual(e.rec.events[0].detail["changes"], want) {
+		t.Fatalf("events = %+v", e.rec.events)
 	}
 }

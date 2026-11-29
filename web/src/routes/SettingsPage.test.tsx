@@ -347,6 +347,30 @@ describe('settings page', () => {
       expect(screen.queryByText(notActive)).not.toBeInTheDocument();
     });
 
+    it('has a GitLab sign-up switch in the Sign-in section that is sent as a boolean', async () => {
+      const items = [
+        ...signIn(),
+        setting({
+          key: 'auth.gitlab_signup_enabled',
+          type: 'boolean',
+          value: false,
+          description:
+            'Whether a GitLab user who was not added by an administrator gets a Viewer account at the first sign-in.',
+          env_var: 'SCANOPSIS_GITLAB_SIGNUP_ENABLED',
+        }),
+      ];
+      const { calls } = mockFetch(settingsApi(async () => json(200, { items }), items));
+      renderApp('/settings');
+      const toggle = await screen.findByRole('switch', { name: 'GitLab sign-up' });
+      expect(toggle).not.toBeChecked();
+      const section = screen.getByRole('region', { name: 'Sign-in' });
+      expect(within(section).getByRole('switch', { name: 'GitLab sign-up' })).toBe(toggle);
+      fireEvent.click(toggle);
+      save();
+      await waitFor(() => expect(patches(calls)).toHaveLength(1));
+      expect(patches(calls)[0].body).toEqual({ 'auth.gitlab_signup_enabled': true });
+    });
+
     it('warns while GitLab sign-in is being turned off and sends false', async () => {
       const { calls } = mockFetch(
         settingsApi(() => json(200, { items: signIn({ on: false }) }), signIn()),

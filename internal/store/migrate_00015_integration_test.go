@@ -66,17 +66,26 @@ type switchRow struct {
 	value, source, updatedBy string
 }
 
-// switchState returns the stored switch row, or nil, and the settings.changed
-// audit events for it.
-func switchState(t *testing.T, db interface {
+type rowQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 	Query(context.Context, string, ...any) (pgx.Rows, error)
-}) (*switchRow, []map[string]any) {
+}
+
+// switchState returns the stored GitLab sign-in switch row, or nil, and the
+// settings.changed audit events for it.
+func switchState(t *testing.T, db rowQuerier) (*switchRow, []map[string]any) {
+	t.Helper()
+	return settingState(t, db, switchKey)
+}
+
+// settingState returns the stored row of a setting, or nil, and the
+// settings.changed audit events that name it.
+func settingState(t *testing.T, db rowQuerier, key string) (*switchRow, []map[string]any) {
 	t.Helper()
 	ctx := context.Background()
 	var r switchRow
 	var row *switchRow
-	err := db.QueryRow(ctx, `SELECT value::text, source, updated_by FROM settings WHERE key = $1`, switchKey).Scan(&r.value, &r.source, &r.updatedBy)
+	err := db.QueryRow(ctx, `SELECT value::text, source, updated_by FROM settings WHERE key = $1`, key).Scan(&r.value, &r.source, &r.updatedBy)
 	switch err {
 	case nil:
 		row = &r
@@ -84,7 +93,7 @@ func switchState(t *testing.T, db interface {
 	default:
 		t.Fatal(err)
 	}
-	rows, err := db.Query(ctx, `SELECT actor, detail FROM audit_log WHERE action = 'settings.changed' ORDER BY id`)
+	rows, err := db.Query(ctx, `SELECT actor, detail FROM audit_log WHERE action = 'settings.changed' AND detail->'keys' ? $1 ORDER BY id`, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +131,13 @@ var wantSwitchEvent = map[string]any{
 // provider for it.
 func at14(t *testing.T) (*pgxpool.Pool, *goose.Provider) {
 	t.Helper()
+	return atVersion(t, 14)
+}
+
+// atVersion returns a database migrated down to version, and a goose
+// provider for it.
+func atVersion(t *testing.T, version int64) (*pgxpool.Pool, *goose.Provider) {
+	t.Helper()
 	pool := storetest.New(t)
 	db := stdlib.OpenDBFromPool(pool)
 	t.Cleanup(func() { _ = db.Close() })
@@ -129,8 +145,8 @@ func at14(t *testing.T) (*pgxpool.Pool, *goose.Provider) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.DownTo(context.Background(), 14); err != nil {
-		t.Fatalf("down to 14: %v", err)
+	if _, err := p.DownTo(context.Background(), version); err != nil {
+		t.Fatalf("down to %d: %v", version, err)
 	}
 	return pool, p
 }

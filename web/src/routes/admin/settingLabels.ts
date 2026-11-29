@@ -34,6 +34,7 @@ export const settingLabels: Record<string, string> = {
   'gitlab.allowed_groups': 'Groups that may sign in',
   'auth.local_login_enabled': 'Local accounts',
   'auth.gitlab_login_enabled': 'GitLab accounts',
+  'auth.gitlab_signup_enabled': 'GitLab sign-up',
   'session.idle_timeout': 'Idle timeout',
   'session.absolute_timeout': 'Longest session',
   'ingest.allowed_namespaces': 'Namespaces that may upload',
