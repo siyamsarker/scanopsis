@@ -1461,7 +1461,7 @@ Responses:
 
 Change a user's role, name or e-mail address, or disable or enable the user (admin only).
 
-Disabling refuses every sign-in of the user (local and GitLab) and ends all of the user's sessions; enabling restores access. The name and e-mail address can be changed for local accounts only; GitLab provides those of a GitLab user. Recorded in the audit log as user.role_changed, user.disabled, user.enabled or user.updated. Administrators cannot disable their own account, and the last enabled administrator can be neither disabled nor demoted. A GitLab user who has not signed in yet is not counted as an administrator who can sign in, and changing one is never refused.
+Disabling refuses every sign-in of the user (local and GitLab) and ends all of the user's sessions; enabling restores access. The name and e-mail address can be changed for local accounts only; GitLab provides those of a GitLab user. Recorded in the audit log as user.role_changed, user.disabled, user.enabled or user.updated. The changes of one request are saved together or not at all. Administrators cannot disable their own account, and the last enabled administrator can be neither disabled nor demoted. A GitLab user who has not signed in yet is not counted as an administrator who can sign in, and changing one is never refused.
 
 - Operation ID: `updateUser`
 - Authentication: Session, admin

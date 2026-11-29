@@ -358,3 +358,41 @@ func TestSetUserProfile(t *testing.T) {
 		t.Fatalf("gitlab: %v, want ErrNotFound", err)
 	}
 }
+
+// TestUpdateUserIsAtomic applies a role, an access and a profile change in
+// one transaction: when one part fails, none is saved.
+func TestUpdateUserIsAtomic(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool, root, ada := rootAndAda(t)
+	q := store.New(pool)
+	viewer, yes := store.RoleViewer, true
+	profile := &store.Profile{Name: "Ada L.", Email: "ada@example.org"}
+
+	// A GitLab user has no profile to change: the demotion goes too.
+	if _, err := store.UpdateUser(ctx, pool, ada.ID, store.UserChange{Role: &viewer, Profile: profile}, bothOn); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("gitlab profile: %v, want ErrNotFound", err)
+	}
+	if u, _ := q.GetUser(ctx, ada.ID); u.Role != store.RoleAdmin || u.Name != ada.Name {
+		t.Fatalf("a part was saved: %+v", u)
+	}
+	// A refused check saves the profile neither.
+	if _, err := store.UpdateUser(ctx, pool, root.ID, store.UserChange{Disabled: &yes, Profile: profile}, localOnly); !errors.Is(err, store.ErrNoAdminCanSignIn) {
+		t.Fatalf("refused: %v", err)
+	}
+	if u, _ := q.GetUser(ctx, root.ID); u.Name != "" || u.DisabledAt.Valid {
+		t.Fatalf("a part was saved: %+v", u)
+	}
+	// All parts together.
+	addSessionAndCodes(t, pool, root.ID)
+	u, err := store.UpdateUser(ctx, pool, root.ID, store.UserChange{Role: &viewer, Disabled: &yes, Profile: profile}, bothOn)
+	if err != nil || u.Role != store.RoleViewer || !u.DisabledAt.Valid || u.Name != "Ada L." || u.Email != "ada@example.org" {
+		t.Fatalf("%+v, %v", u, err)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM sessions WHERE user_id = $1", root.ID); n != 0 {
+		t.Fatalf("%d sessions left after disabling", n)
+	}
+	if _, err := store.UpdateUser(ctx, pool, 999, store.UserChange{Role: &viewer}, bothOn); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown user: %v", err)
+	}
+}

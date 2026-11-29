@@ -70,6 +70,31 @@ type fakeUsers struct {
 	createErr error
 	// hashes are the password hashes set by a create or a reset, by user.
 	hashes map[int64]string
+	// updates are the changes UpdateUser applied, one per call.
+	updates []store.UserChange
+}
+
+// UpdateUser applies the whole change or, on setErr, nothing.
+func (f *fakeUsers) UpdateUser(_ context.Context, id int64, c store.UserChange) (store.User, error) {
+	if f.setErr != nil {
+		return store.User{}, f.setErr
+	}
+	i, ok := f.find(id)
+	if !ok || (c.Profile != nil && f.users[i].Source != "local") {
+		return store.User{}, store.ErrNotFound
+	}
+	f.updates = append(f.updates, c)
+	u := &f.users[i]
+	if c.Role != nil {
+		u.Role = *c.Role
+	}
+	if c.Disabled != nil {
+		u.DisabledAt = pgtype.Timestamptz{Time: testTime, Valid: *c.Disabled}
+	}
+	if c.Profile != nil {
+		u.Name, u.Email = c.Profile.Name, c.Profile.Email
+	}
+	return *u, nil
 }
 
 func (f *fakeUsers) nextID() int64 {
@@ -140,18 +165,6 @@ func (f *fakeUsers) ResetPassword(_ context.Context, id int64, hash string) (sto
 	return f.users[i], nil
 }
 
-func (f *fakeUsers) SetUserProfile(_ context.Context, id int64, name, email string) (store.User, error) {
-	if f.setErr != nil {
-		return store.User{}, f.setErr
-	}
-	i, ok := f.find(id)
-	if !ok || f.users[i].Source != "local" {
-		return store.User{}, store.ErrNotFound
-	}
-	f.users[i].Name, f.users[i].Email = name, email
-	return f.users[i], nil
-}
-
 func (f *fakeUsers) ListUsers(_ context.Context, arg store.ListUsersParams) ([]store.User, error) {
 	f.lastParams = arg
 	if f.listErr != nil {
@@ -183,30 +196,6 @@ func (f *fakeUsers) GetUser(_ context.Context, id int64) (store.User, error) {
 	if !ok {
 		return store.User{}, store.ErrNotFound
 	}
-	return f.users[i], nil
-}
-
-func (f *fakeUsers) SetUserRole(_ context.Context, id int64, role string) (store.User, error) {
-	if f.setErr != nil {
-		return store.User{}, f.setErr
-	}
-	i, ok := f.find(id)
-	if !ok {
-		return store.User{}, store.ErrNotFound
-	}
-	f.users[i].Role = role
-	return f.users[i], nil
-}
-
-func (f *fakeUsers) SetUserDisabled(_ context.Context, id int64, disabled bool) (store.User, error) {
-	if f.setErr != nil {
-		return store.User{}, f.setErr
-	}
-	i, ok := f.find(id)
-	if !ok {
-		return store.User{}, store.ErrNotFound
-	}
-	f.users[i].DisabledAt = pgtype.Timestamptz{Time: testTime, Valid: disabled}
 	return f.users[i], nil
 }
 

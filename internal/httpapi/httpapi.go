@@ -31,13 +31,12 @@ type Authenticator interface {
 type UserStore interface {
 	ListUsers(ctx context.Context, arg store.ListUsersParams) ([]store.User, error)
 	GetUser(ctx context.Context, id int64) (store.User, error)
-	// SetUserRole wraps store.SetUserRole.
-	SetUserRole(ctx context.Context, id int64, role string) (store.User, error)
 	// ResetMFA wraps store.ResetMFA; it returns store.ErrNotFound for an
 	// unknown user.
 	ResetMFA(ctx context.Context, id int64) error
-	// SetUserDisabled wraps store.SetUserDisabled.
-	SetUserDisabled(ctx context.Context, id int64, disabled bool) (store.User, error)
+	// UpdateUser wraps store.UpdateUser: the role, access and profile
+	// change is saved whole or not at all.
+	UpdateUser(ctx context.Context, id int64, c store.UserChange) (store.User, error)
 	// DeleteUser wraps store.DeleteUser.
 	DeleteUser(ctx context.Context, id int64) (store.User, error)
 	// CreateLocalUser wraps store.CreateLocalUser.
@@ -48,8 +47,6 @@ type UserStore interface {
 	CreateGitLabUser(ctx context.Context, username, role string) (store.User, error)
 	// ResetPassword wraps store.ResetPassword.
 	ResetPassword(ctx context.Context, id int64, hash string) (store.User, error)
-	// SetUserProfile wraps store.SetUserProfile.
-	SetUserProfile(ctx context.Context, id int64, name, email string) (store.User, error)
 }
 
 // ErrNoGitLabURL is returned by UserStore.CreateGitLabUser when no GitLab

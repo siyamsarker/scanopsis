@@ -168,3 +168,59 @@ func DeleteUser(ctx context.Context, pool *pgxpool.Pool, id int64, methods SignI
 	})
 	return out, err
 }
+
+// Profile is the name and e-mail address of a local account.
+type Profile struct{ Name, Email string }
+
+// UserChange is a change of a user's role, access and profile; nil parts
+// stay as they are.
+type UserChange struct {
+	Role     *string
+	Disabled *bool
+	// Profile applies to local accounts only.
+	Profile *Profile
+}
+
+// UpdateUser applies a change in one transaction, so it is saved whole or
+// not at all. Demoting or disabling an administrator runs the checks of
+// guardLastAdmin first; disabling ends every session of the user. A
+// profile for a user who is not a local account, like an unknown user,
+// gives ErrNotFound.
+func UpdateUser(ctx context.Context, pool *pgxpool.Pool, id int64, c UserChange, methods SignInCheck) (User, error) {
+	var out User
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		q := New(tx)
+		if (c.Role != nil && *c.Role != RoleAdmin) || (c.Disabled != nil && *c.Disabled) {
+			if err := guardLastAdmin(ctx, q, id, methods, nil); err != nil {
+				return err
+			}
+		}
+		var err error
+		if out, err = q.GetUser(ctx, id); err != nil {
+			return err
+		}
+		if c.Role != nil {
+			if out, err = q.SetUserRole(ctx, SetUserRoleParams{ID: id, Role: *c.Role}); err != nil {
+				return err
+			}
+		}
+		if c.Disabled != nil {
+			if out, err = q.SetUserDisabled(ctx, SetUserDisabledParams{ID: id, Disabled: *c.Disabled}); err != nil {
+				return err
+			}
+			if *c.Disabled {
+				if err := q.DeleteUserSessions(ctx, id); err != nil {
+					return err
+				}
+			}
+		}
+		if c.Profile != nil {
+			out, err = q.SetUserProfile(ctx, SetUserProfileParams{ID: id, Name: c.Profile.Name, Email: c.Profile.Email})
+		}
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	return out, err
+}

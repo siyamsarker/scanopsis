@@ -232,9 +232,14 @@ func TestUpdateUserProfile(t *testing.T) {
 	if rec := e.do("PATCH", "/api/v1/users/4", "admin", `{"name":"Lou Example"}`); rec.Code != 200 || len(e.audit.events) != 2 {
 		t.Fatalf("%d, audit %+v", rec.Code, e.audit.events)
 	}
-	// Together with a role change.
+	// Together with a role change, in one change of the store, so it is
+	// saved whole or not at all.
+	e.users.updates = nil
 	if rec := e.do("PATCH", "/api/v1/users/4", "admin", `{"name":"Lou","role":"admin"}`); rec.Code != 200 || e.users.users[3].Role != "admin" || e.users.users[3].Name != "Lou" {
 		t.Fatalf("%d %+v", rec.Code, e.users.users[3])
+	}
+	if len(e.users.updates) != 1 || e.users.updates[0].Role == nil || e.users.updates[0].Profile == nil {
+		t.Fatalf("updates = %+v", e.users.updates)
 	}
 
 	msg := assertError(t, e.do("PATCH", "/api/v1/users/3", "admin", `{"name":"W"}`), 400, "gitlab_account").Message

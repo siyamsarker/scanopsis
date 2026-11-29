@@ -426,9 +426,11 @@ func (u userStore) GetUser(ctx context.Context, id int64) (store.User, error) {
 	return usr, err
 }
 
-func (u userStore) SetUserRole(ctx context.Context, id int64, role string) (out store.User, err error) {
+// UpdateUser changes a user's role, access and profile in one transaction,
+// with the sign-in methods held.
+func (u userStore) UpdateUser(ctx context.Context, id int64, c store.UserChange) (out store.User, err error) {
 	err = u.guarded(func(m store.SignInCheck) error {
-		out, err = store.SetUserRole(ctx, u.pool, id, role, m)
+		out, err = store.UpdateUser(ctx, u.pool, id, c, m)
 		return err
 	})
 	return out, err
@@ -436,14 +438,6 @@ func (u userStore) SetUserRole(ctx context.Context, id int64, role string) (out 
 
 func (u userStore) ResetMFA(ctx context.Context, id int64) error {
 	return store.ResetMFA(ctx, u.pool, id)
-}
-
-func (u userStore) SetUserDisabled(ctx context.Context, id int64, disabled bool) (out store.User, err error) {
-	err = u.guarded(func(m store.SignInCheck) error {
-		out, err = store.SetUserDisabled(ctx, u.pool, id, disabled, m, nil)
-		return err
-	})
-	return out, err
 }
 
 func (u userStore) DeleteUser(ctx context.Context, id int64) (out store.User, err error) {
@@ -470,10 +464,6 @@ func (u userStore) CreateGitLabUser(ctx context.Context, username, role string) 
 
 func (u userStore) ResetPassword(ctx context.Context, id int64, hash string) (store.User, error) {
 	return store.ResetPassword(ctx, u.pool, id, hash)
-}
-
-func (u userStore) SetUserProfile(ctx context.Context, id int64, name, email string) (store.User, error) {
-	return store.SetUserProfile(ctx, u.pool, id, name, email)
 }
 
 // expiredSessionRemover is the part of *auth.Sessions the clean-up loop uses.

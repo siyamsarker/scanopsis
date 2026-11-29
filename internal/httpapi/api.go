@@ -316,21 +316,24 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	change := store.UserChange{Role: body.Role, Disabled: body.Disabled}
+	profileChanged := profile && (newName != before.Name || newEmail != before.Email)
+	if profileChanged {
+		change.Profile = &store.Profile{Name: newName, Email: newEmail}
+	}
 	updated := before
-	if body.Role != nil {
-		if updated, err = s.Users.SetUserRole(r.Context(), id, *body.Role); err != nil {
+	if change.Role != nil || change.Disabled != nil || change.Profile != nil {
+		if updated, err = s.Users.UpdateUser(r.Context(), id, change); err != nil {
 			s.userError(w, r, err)
 			return
 		}
+	}
+	if body.Role != nil {
 		s.Audit.Record(r.Context(), name, audit.ActionRoleChanged, map[string]any{
 			"user_id": updated.ID, "username": updated.Username, "from": before.Role, "to": updated.Role,
 		})
 	}
 	if body.Disabled != nil {
-		if updated, err = s.Users.SetUserDisabled(r.Context(), id, *body.Disabled); err != nil {
-			s.userError(w, r, err)
-			return
-		}
 		action := audit.ActionUserEnabled
 		if *body.Disabled {
 			action = audit.ActionUserDisabled
@@ -339,11 +342,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 			"user_id": updated.ID, "username": updated.Username, "source": updated.Source,
 		})
 	}
-	if profile && (newName != before.Name || newEmail != before.Email) {
-		if updated, err = s.Users.SetUserProfile(r.Context(), id, newName, newEmail); err != nil {
-			s.userError(w, r, err)
-			return
-		}
+	if profileChanged {
 		var changes []map[string]any
 		if newName != before.Name {
 			changes = append(changes, map[string]any{"field": "name", "from": before.Name, "to": newName})
