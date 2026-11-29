@@ -138,14 +138,16 @@ test('1. an installation with an administrator, a service and a viewer', async (
   await admin.getByRole('button', { name: 'Create administrator' }).click();
   adminSecret = await enrol(admin);
 
-  // GitLab sign-in against the fake provider gives a viewer; a service gives
-  // something to rename and to find again after a restore.
+  // GitLab sign-in with sign-up on, against the fake provider, gives a
+  // viewer; a service gives something to rename and to find again after a
+  // restore.
   const settings = await adminContext.request.patch('/api/v1/settings', {
     data: {
       'gitlab.url': 'http://fake-gitlab:19001',
       'gitlab.client_id': 'e2e-client',
       'gitlab.client_secret': 'e2e-client-secret',
       'auth.gitlab_login_enabled': true,
+      'auth.gitlab_signup_enabled': true,
     },
   });
   expect(settings.ok(), await settings.text()).toBe(true);

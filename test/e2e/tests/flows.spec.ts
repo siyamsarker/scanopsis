@@ -255,9 +255,32 @@ test('4. settings: GitLab sign-in is configured and the secret stays hidden', as
   expect(await methods.json()).toMatchObject({ gitlab: true, local: true });
 });
 
-test('5. a GitLab user enrols two-factor and lands as a viewer', async ({ browser }) => {
+test('5. a GitLab user nobody added is refused; once added, they enrol and land as a viewer', async ({
+  browser,
+}) => {
   const user = await newUser(browser);
   alice = user.page;
+
+  // GitLab sign-up is off on a new installation.
+  await signInWithGitLab(alice, 'alice');
+  await expect(alice).toHaveURL(/\/login\?error=not_added/);
+  await expect(
+    alice.getByText(
+      'Your GitLab account has not been added to Scanopsis. Ask an administrator to add you.',
+    ),
+  ).toBeVisible();
+
+  // An administrator adds her by GitLab username.
+  await root.goto('/admin/users');
+  await root.getByRole('button', { name: 'Add person' }).click();
+  const add = root.getByRole('dialog', { name: 'Add a person' });
+  await add.getByRole('radio', { name: /GitLab user/ }).check();
+  await add.getByRole('textbox', { name: 'GitLab username' }).fill('alice');
+  await add.getByRole('button', { name: 'Add person' }).click();
+  await expect(root.getByText('GitLab user added', { exact: true })).toBeVisible();
+  await expect(
+    root.getByRole('row', { name: /^alice\b/ }).getByText('Waiting for first sign-in'),
+  ).toBeVisible();
 
   await signInWithGitLab(alice, 'alice');
   aliceSecret = await enrol(alice);
@@ -293,6 +316,10 @@ test('6. an administrator promotes a viewer', async () => {
 test('7. the group allow-list admits subgroups and refuses others', async ({ browser }) => {
   await root.goto('/settings');
   await root.getByLabel('Groups that may sign in', { exact: true }).fill('platform');
+  // With GitLab sign-up on, members of the allowed groups get a viewer account.
+  const signUp = root.getByRole('switch', { name: 'GitLab sign-up' });
+  await expect(signUp).not.toBeChecked();
+  await signUp.click();
   await root.getByRole('button', { name: 'Save changes' }).click();
   await expect(root.getByText('Settings saved', { exact: true })).toBeVisible();
 
@@ -321,7 +348,9 @@ test('8. resetting two-factor ends the sessions and forces a new enrolment', asy
   await expect(dialog.getByText('Reset two-factor for Alice Example?')).toBeVisible();
   await dialog.getByRole('button', { name: 'Reset two-factor' }).click();
   await expect(
-    root.getByText('Alice Example sets it up again at the next sign-in.', { exact: true }),
+    root.getByText('Alice Example sets it up again at the next sign-in.', {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(root.getByRole('row', { name: /^Alice Example/ })).toContainText('Not set up');
 
@@ -337,9 +366,7 @@ test('8. resetting two-factor ends the sessions and forces a new enrolment', asy
   await expect(account(alice).getByText('Alice Example')).toBeVisible();
 });
 
-test('9. a CLI password reset ends the session and forces a new password', async ({
-  browser,
-}) => {
+test('9. a CLI password reset ends the session and forces a new password', async ({ browser }) => {
   const temporary = await resetPasswordWithCli('root');
 
   await root.reload();
@@ -358,7 +385,9 @@ test('9. a CLI password reset ends the session and forces a new password', async
   };
 
   await change('aaaaaaaaaaaa');
-  await expect(root.getByText('The password must not be a single repeated character.')).toBeVisible();
+  await expect(
+    root.getByText('The password must not be a single repeated character.'),
+  ).toBeVisible();
   await expect(root).toHaveURL(/\/password$/);
 
   await change(newPassword);
@@ -466,7 +495,11 @@ test('23. the account page lists sessions and ends other ones', async ({ browser
   await expect(list.getByText('Second factor not completed')).toBeVisible();
   await root.getByRole('button', { name: 'End all other sessions' }).click();
   await root.getByRole('alertdialog').getByRole('button', { name: 'End other sessions' }).click();
-  await expect(root.getByText('1 session signed out. This browser stays signed in.', { exact: true })).toBeVisible();
+  await expect(
+    root.getByText('1 session signed out. This browser stays signed in.', {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(list.getByRole('listitem')).toHaveCount(1);
   await expect(root.getByRole('button', { name: 'End all other sessions' })).toBeDisabled();
 
@@ -551,5 +584,59 @@ test('25. a settings change is audited with the values before and after', async 
     items: { detail: { changes?: Record<string, unknown>[] } }[];
   };
   const changes = page.items.flatMap((item) => item.detail.changes ?? []);
-  expect(changes).toContainEqual({ key: 'gitlab.client_secret', changed: true });
+  expect(changes).toContainEqual({
+    key: 'gitlab.client_secret',
+    changed: true,
+  });
+});
+
+test('26. an administrator adds a local account, which signs in with its temporary password', async ({
+  browser,
+}) => {
+  await root.goto('/admin/users');
+  await root.getByRole('button', { name: 'Add person' }).click();
+  const add = root.getByRole('dialog', { name: 'Add a person' });
+  await expect(add.getByRole('radio', { name: /Local account/ })).toBeChecked();
+  await add.getByRole('textbox', { name: 'Username' }).fill('dave');
+  await add.getByLabel(/^Name/).fill('Dave Example');
+  await add.getByLabel(/^E-mail address/).fill('dave@example.com');
+  await add.getByRole('button', { name: 'Add person' }).click();
+
+  // The temporary password is shown once; Escape does not close it.
+  const shown = root.getByRole('dialog', {
+    name: 'Temporary password for dave',
+  });
+  await expect(shown.getByText('It is not shown again', { exact: false })).toBeVisible();
+  const temporary = (await shown.getByText(/^[A-Za-z2-9]{20}$/).textContent()) ?? '';
+  expect(temporary).toHaveLength(20);
+  await root.keyboard.press('Escape');
+  await expect(shown).toBeVisible();
+  await shown.getByRole('button', { name: 'Done' }).click();
+  await expect(shown).toBeHidden();
+  const row = root.getByRole('row', { name: /^Dave Example/ });
+  await expect(row).toContainText('Viewer');
+  await expect(row).toContainText('Never');
+
+  // dave sets up two-factor sign-in, then chooses his own password.
+  const dave = await newUser(browser);
+  await signInLocal(dave.page, 'dave', temporary);
+  await expect(dave.page).toHaveURL(/\/2fa\/setup$/);
+  const secret = await shownSecret(dave.page);
+  await dave.page.getByRole('button', { name: 'Next' }).click();
+  await dave.page.getByLabel('6-digit code').fill(await freshCode(secret));
+  await dave.page.getByLabel('I have saved these codes').check();
+  await dave.page.getByRole('button', { name: 'Continue' }).click();
+  await expect(dave.page).toHaveURL(/\/password$/);
+  await dave.page.getByLabel('Current password').fill(temporary);
+  await dave.page.getByLabel('New password', { exact: true }).fill('dave chose this passphrase 3');
+  await dave.page.getByLabel('Confirm new password').fill('dave chose this passphrase 3');
+  await dave.page.getByRole('button', { name: 'Change password' }).click();
+  await expect(dave.page).toHaveURL(/\/$/);
+  await expect(account(dave.page).getByText('Dave Example')).toBeVisible();
+  await expect(account(dave.page).getByText('Viewer')).toBeVisible();
+  await dave.context.close();
+
+  await root.goto('/admin/audit');
+  await expect(root.getByRole('main')).toContainText('added the local account dave as Viewer');
+  await expect(root.getByRole('main')).not.toContainText(temporary);
 });
