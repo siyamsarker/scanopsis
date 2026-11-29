@@ -85,7 +85,9 @@ Settings page. See [configuration](../configuration.md).
 ## Step 3. Turn GitLab sign-in on
 
 GitLab sign-in stays off until an administrator switches it on, also when the
-GitLab URL, the Application ID and the secret are set.
+GitLab URL, the Application ID and the secret are set. Installations upgraded
+from 0.4.x that already had GitLab sign-in set up keep it on, and so does a
+restored 0.4.x backup that had it set up.
 
 1. In **Settings**, section **Sign-in**, turn **GitLab accounts**
    (`auth.gitlab_login_enabled`) on.
