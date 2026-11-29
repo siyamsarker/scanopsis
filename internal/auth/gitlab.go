@@ -425,6 +425,9 @@ func (g *GitLab) complete(w http.ResponseWriter, r *http.Request) (string, *fail
 	if res.Bound {
 		detail["bound"] = true
 	}
+	if res.Created {
+		detail["created"] = true
+	}
 	g.audit.Record(r.Context(), "gitlab:"+username, audit.ActionLoginSucceeded, detail)
 	return c.ReturnTo, nil
 }

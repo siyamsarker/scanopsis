@@ -42,7 +42,8 @@ func TestAdminHelp(t *testing.T) {
 			!strings.Contains(out, "disable-user") || !strings.Contains(out, "enable-user") || !strings.Contains(out, "delete-user") ||
 			!strings.Contains(out, "export-report <scan-id>") || !strings.Contains(out, "disable-user [--force] <account>") ||
 			!strings.Contains(out, "delete-user [--force] <account>") || !strings.Contains(out, "--force") ||
-			!strings.Contains(out, "create-user [--role viewer|admin] [--name <name>] [--email <address>] <username>") {
+			!strings.Contains(out, "create-user [--role viewer|admin] [--name <name>] [--email <address>] <username>") ||
+			!strings.Contains(out, "      it out. The last enabled administrator cannot be deleted, nor the last\n") {
 			t.Errorf("%s: code %d stdout %q stderr %q", a, code, out, errs)
 		}
 	}
@@ -133,6 +134,8 @@ func TestParseCreateUser(t *testing.T) {
 		{[]string{"alice", "--role=admin", "--email="}, createArgs{username: "alice", role: "admin"}},
 		// A flag's value may start with a dash.
 		{[]string{"--name", "-dash-", "bob"}, createArgs{username: "bob", role: "viewer", name: "-dash-"}},
+		// After --, a username may start with a dash too.
+		{[]string{"--role", "admin", "--", "-carol"}, createArgs{username: "-carol", role: "admin"}},
 	} {
 		got, msg := parseCreateUser(c.args)
 		if msg != "" || got != c.want {

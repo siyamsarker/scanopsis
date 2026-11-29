@@ -41,7 +41,7 @@ Commands:
       the username rules of the setup page. The temporary password is
       printed once; the user must choose a new one, and set up two-factor
       authentication, at the first sign-in. GitLab users are added on the
-      Users page.
+      Users page. Write -- before a username that starts with "-".
 
   reset-password <username>
       Set a new temporary password for a local account and sign it out
@@ -64,9 +64,9 @@ Commands:
       Delete the account with its sessions and recovery codes. The audit log
       keeps its entries. A GitLab user who signs in again comes back as a new
       viewer while GitLab sign-up is on; disable the account instead to keep
-      it out. The last enabled
-      administrator cannot be deleted, nor the last one who can sign in with
-      a sign-in method that is on, unless you add --force.
+      it out. The last enabled administrator cannot be deleted, nor the last
+      one who can sign in with a sign-in method that is on, unless you add
+      --force.
 
   export-report <scan-id>
       Write the original Trivy report of a scan to standard output as JSON,
@@ -277,6 +277,11 @@ func parseCreateUser(args []string) (createArgs, string) {
 	var names []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if a == "--" {
+			// Everything after -- is a username, even one with a dash.
+			names = append(names, args[i+1:]...)
+			break
+		}
 		if len(a) < 2 || a[0] != '-' {
 			names = append(names, a)
 			continue

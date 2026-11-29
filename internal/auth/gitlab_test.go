@@ -44,6 +44,7 @@ type userStore struct {
 	// bound reports the sign-in as the first of a user an administrator
 	// added; replaced reports a waiting row that was removed.
 	bound    bool
+	created  bool
 	replaced *store.User
 }
 
@@ -58,7 +59,7 @@ func (s *userStore) SignInGitLabUser(_ context.Context, in store.GitLabSignIn) (
 	if s.disabled {
 		u.DisabledAt = pgtype.Timestamptz{Time: time.Unix(1, 0), Valid: true}
 	}
-	return store.GitLabSignInResult{User: u, Bound: s.bound, Replaced: s.replaced}, nil
+	return store.GitLabSignInResult{User: u, Bound: s.bound, Created: s.created, Replaced: s.replaced}, nil
 }
 
 type sessions struct {
@@ -723,6 +724,17 @@ func TestFirstSignInOfAnAddedUser(t *testing.T) {
 	e.users.bound, e.users.disabled = true, true
 	e.wantRedirect(e.signIn(""), "/login?error=account_disabled")
 	if len(e.audit.events) != 1 || e.audit.events[0].Action != "login.failed" || e.audit.events[0].Detail["bound"] != true {
+		t.Fatalf("audit = %+v", e.audit.events)
+	}
+}
+
+// TestSignUpIsAudited marks the sign-in that created an account through
+// GitLab sign-up.
+func TestSignUpIsAudited(t *testing.T) {
+	e := newEnv(t, func(o *auth.GitLabOptions) { o.SignUp = true })
+	e.users.created = true
+	e.wantRedirect(e.signIn(""), "/")
+	if len(e.audit.events) != 1 || e.audit.events[0].Action != "login.succeeded" || e.audit.events[0].Detail["created"] != true {
 		t.Fatalf("audit = %+v", e.audit.events)
 	}
 }
