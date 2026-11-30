@@ -430,9 +430,14 @@ Open **Your account** in the account menu. It shows:
   its browser closes, after it stays unused for the idle timeout (30 minutes
   by default), and at the latest at the longest session time after sign-in
   (12 hours by default). An admin can change both in Settings.
+- **Password**, for local accounts: type your current password and the new
+  one twice, then select **Change password**. The new password needs at least
+  12 characters, must not be your username and must not repeat one character.
+  Every other browser signed in to your account is signed out; this one stays
+  signed in.
 - **Appearance**: the theme.
 
-The account page cannot change your password or your two-factor setup:
+The account page cannot change your two-factor setup or a GitLab password:
 
 - **GitLab users** change their password in GitLab.
 - **Lost phone, recovery codes left:** sign in with a recovery code.

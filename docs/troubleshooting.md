@@ -127,6 +127,7 @@ After a failure, the browser opens `/login?error=<code>`.
 | Every code fails and the log says `cannot decrypt TOTP secret; check SCANOPSIS_SECRET_KEY` | The key is not the one that encrypted the secrets, for example after a restore. | Put the original key back, see [the secret key](configuration.md#the-secret-key). |
 | `password_change_required`, 403: "Change your password to continue." | The account is new, or an administrator reset its password, on the **Users** page or from the command line. | Change it on the page that opens. |
 | "The current password is not correct. Use the temporary password you were given." | Wrong current password. | Use the temporary password the administrator gave you. |
+| "The current password is not correct." under **Current password** on the account page | Wrong current password. | Type the password you signed in with. If you forgot it, ask an administrator for a temporary one with **Reset password** on the **Users** page. |
 | `not_local`, 403: "Only local accounts have a password here. Change it where you sign in." | A GitLab user tried to change a password. | Change it in GitLab. |
 
 ### Errors you can see anywhere

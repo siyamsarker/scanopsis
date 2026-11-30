@@ -209,3 +209,17 @@ export function useEndOtherSessions() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: mySessionsKey }),
   });
 }
+
+/**
+ * Changes the signed-in local user's password. The server signs out every
+ * other session of the user, so the session list is loaded again.
+ */
+export function useChangePassword() {
+  const queryClient = useQueryClient();
+  return useMutation<void, ApiError, { current_password: string; new_password: string }>({
+    mutationFn: async (body) => {
+      unwrap(await api.POST('/api/v1/me/password', { body }));
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: mySessionsKey }),
+  });
+}

@@ -378,8 +378,9 @@ export interface paths {
         /**
          * Change the password of the signed-in local user.
          * @description Required after a password reset, and for a new local account, whose
-         *     password is temporary. Allowed for a session whose second factor is
-         *     verified. Other sessions of the user are signed out.
+         *     password is temporary; the Account page also offers it at any time.
+         *     Allowed for a session whose second factor is verified. Other sessions
+         *     of the user are signed out.
          */
         post: operations["changePassword"];
         delete?: never;

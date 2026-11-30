@@ -2,17 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Monitor, Smartphone } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import type { Me } from '../api/client';
 import { describeError } from '../api/errors';
 import {
+  useChangePassword,
   useEndOtherSessions,
   useEndSession,
   useMe,
   useMySessions,
   type MySession,
 } from '../api/hooks';
-import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ConfirmDialog, Spinner } from '../components/ConfirmDialog';
 import { StatusPill, Tag } from '../components/badges';
 import { PageHeader, Section } from '../components/layout';
 import { ErrorState, Skeleton } from '../components/states';
@@ -20,7 +21,8 @@ import { toast } from '../components/Toast';
 import { countOf } from '../format';
 import { useTheme, type Theme } from '../theme';
 import { buttonClass } from '../ui';
-import { InitialsAvatar, When } from './admin/kit';
+import { InitialsAvatar, Problem, When } from './admin/kit';
+import { PasswordField, PasswordRules } from './auth/fields';
 
 /** A short name for a User-Agent header, such as "Firefox on Linux". */
 export function describeAgent(ua: string): { label: string; mobile: boolean } {
@@ -111,6 +113,127 @@ function Profile({ user }: { user: Me }) {
         ))}
       </dl>
     </section>
+  );
+}
+
+/**
+ * Changes the password of a local account. The server signs out every other
+ * browser signed in to the account; this one stays signed in.
+ */
+function ChangePassword({ username }: { username: string }) {
+  const change = useChangePassword();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [errors, setErrors] = useState<{
+    current?: string;
+    next?: string;
+    confirm?: string;
+    form?: string;
+  }>({});
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (next !== confirm) {
+      setErrors({ confirm: 'The passwords do not match.' });
+      return;
+    }
+    setErrors({});
+    change.mutate(
+      { current_password: current, new_password: next },
+      {
+        onSuccess: () => {
+          setCurrent('');
+          setNext('');
+          setConfirm('');
+          toast.success('Password changed', {
+            description: 'Every other browser signed in to your account is signed out.',
+          });
+        },
+        onError: (error) => {
+          if (error.code === 'invalid_credentials') {
+            setErrors({ current: 'The current password is not correct.' });
+          } else if (error.code === 'weak_password') {
+            setErrors({ next: error.message });
+          } else {
+            setErrors({ form: describeError(error) });
+          }
+        },
+      },
+    );
+  }
+
+  return (
+    <Section
+      title="Password"
+      description="Changing it signs out every other browser signed in to your account. This browser stays signed in."
+    >
+      <form
+        aria-label="Change password"
+        onSubmit={submit}
+        className="panel flex max-w-xl flex-col gap-4 p-5 sm:p-6"
+      >
+        {/* Tells password managers which account the new password belongs to. */}
+        <input
+          type="text"
+          name="username"
+          autoComplete="username"
+          value={username}
+          readOnly
+          hidden
+        />
+        <PasswordField
+          id="current-password"
+          label="Current password"
+          autoComplete="current-password"
+          required
+          value={current}
+          onChange={(v) => {
+            setCurrent(v);
+            setErrors((e) => ({ ...e, current: undefined }));
+          }}
+          error={errors.current}
+        />
+        <PasswordField
+          id="new-password"
+          label="New password"
+          autoComplete="new-password"
+          required
+          minLength={12}
+          value={next}
+          onChange={(v) => {
+            setNext(v);
+            setErrors((e) => ({ ...e, next: undefined }));
+          }}
+          hint={<PasswordRules password={next} username={username} />}
+          error={errors.next}
+        />
+        <PasswordField
+          id="confirm-password"
+          label="Confirm new password"
+          autoComplete="new-password"
+          required
+          value={confirm}
+          onChange={(v) => {
+            setConfirm(v);
+            setErrors((e) => ({ ...e, confirm: undefined }));
+          }}
+          error={errors.confirm}
+        />
+        {errors.form ? <Problem>{errors.form}</Problem> : null}
+        <div>
+          <button
+            type="submit"
+            disabled={change.isPending}
+            aria-busy={change.isPending || undefined}
+            className={buttonClass('primary')}
+          >
+            {change.isPending ? <Spinner /> : null}
+            Change password
+          </button>
+        </div>
+      </form>
+    </Section>
   );
 }
 
@@ -401,6 +524,11 @@ export function AccountPage() {
         subtitle="Who you are signed in as, where you are signed in, and how Scanopsis looks for you."
       />
       {user ? <Profile user={user} /> : <Skeleton className="h-28 w-full" />}
+      {user?.source === 'local' ? (
+        <div className="mt-10">
+          <ChangePassword username={user.username} />
+        </div>
+      ) : null}
       <div className="mt-10">
         <Sessions />
       </div>

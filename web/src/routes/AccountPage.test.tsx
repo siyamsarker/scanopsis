@@ -273,3 +273,150 @@ describe('account page', () => {
     expect(localStorage.getItem('scanopsis.theme')).toBeNull();
   });
 });
+
+describe('password change on the account page', () => {
+  const local = makeUser({ username: 'ops', source: 'local' });
+
+  function localApi(sessions: MySession[], extra?: Handler): Handler {
+    return api(sessions, async (call) => {
+      const custom = await extra?.(call);
+      if (custom) return custom;
+      if (call.path === '/api/v1/me') return json(200, local);
+      return undefined;
+    });
+  }
+
+  async function fill(currentPw: string, next: string, confirm = next) {
+    const form = await screen.findByRole('form', { name: 'Change password' });
+    fireEvent.change(within(form).getByLabelText('Current password'), {
+      target: { value: currentPw },
+    });
+    fireEvent.change(within(form).getByLabelText('New password'), { target: { value: next } });
+    fireEvent.change(within(form).getByLabelText('Confirm new password'), {
+      target: { value: confirm },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Change password' }));
+    return form;
+  }
+
+  it('is not offered to a GitLab account', async () => {
+    mockFetch(api([current]));
+    renderApp('/account');
+    await sessionsList();
+    expect(screen.queryByRole('form', { name: 'Change password' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Password' })).not.toBeInTheDocument();
+  });
+
+  it('changes the password, clears the form and reloads the sessions', async () => {
+    let items = [current, phone];
+    const { calls } = mockFetch(
+      localApi([], (call) => {
+        if (call.method === 'POST' && call.path === '/api/v1/me/password') {
+          items = [current];
+          return noContent();
+        }
+        if (call.method === 'GET' && call.path === '/api/v1/me/sessions')
+          return json(200, { items });
+        return undefined;
+      }),
+    );
+    renderApp('/account');
+    expect(await screen.findByRole('heading', { name: 'Password' })).toBeInTheDocument();
+    const form = await fill('old password here', 'a brand new passphrase');
+    expect(await screen.findByText('Password changed')).toBeInTheDocument();
+    expect(
+      screen.getByText('Every other browser signed in to your account is signed out.'),
+    ).toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/api/v1/me/password')?.body).toEqual({
+      current_password: 'old password here',
+      new_password: 'a brand new passphrase',
+    });
+    for (const label of ['Current password', 'New password', 'Confirm new password'])
+      expect(within(form).getByLabelText(label)).toHaveValue('');
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem'),
+      ).toHaveLength(1),
+    );
+  });
+
+  it('gives password managers the username', async () => {
+    mockFetch(localApi([current]));
+    renderApp('/account');
+    const form = await screen.findByRole('form', { name: 'Change password' });
+    const field = form.querySelector('input[autocomplete="username"]');
+    expect(field).toHaveValue('ops');
+    expect(field).not.toBeVisible();
+    expect(within(form).getByLabelText('Current password')).toHaveAttribute(
+      'autocomplete',
+      'current-password',
+    );
+    expect(within(form).getByLabelText('New password')).toHaveAttribute(
+      'autocomplete',
+      'new-password',
+    );
+  });
+
+  it('does not send passwords that do not match', async () => {
+    const { calls } = mockFetch(localApi([current]));
+    renderApp('/account');
+    const form = await fill('old password here', 'a brand new passphrase', 'a brand new passfrase');
+    expect(within(form).getByText('The passwords do not match.')).toBeInTheDocument();
+    expect(within(form).getByLabelText('Confirm new password')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(calls.some((c) => c.path === '/api/v1/me/password')).toBe(false);
+  });
+
+  it('marks a wrong current password on its field and keeps what was typed', async () => {
+    mockFetch(
+      localApi([current], (call) =>
+        call.path === '/api/v1/me/password'
+          ? apiError(401, 'invalid_credentials', 'The current password is wrong.')
+          : undefined,
+      ),
+    );
+    renderApp('/account');
+    const form = await fill('not my password', 'a brand new passphrase');
+    expect(
+      await within(form).findByText('The current password is not correct.'),
+    ).toBeInTheDocument();
+    expect(within(form).getByLabelText('Current password')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(form).getByLabelText('New password')).toHaveValue('a brand new passphrase');
+    expect(screen.queryByText('Password changed')).not.toBeInTheDocument();
+  });
+
+  it('shows the server rule a new password breaks on the new password field', async () => {
+    mockFetch(
+      localApi([current], (call) =>
+        call.path === '/api/v1/me/password'
+          ? apiError(
+              400,
+              'weak_password',
+              'The new password must be different from the current one.',
+            )
+          : undefined,
+      ),
+    );
+    renderApp('/account');
+    const form = await fill('the same password', 'the same password');
+    expect(
+      await within(form).findByText('The new password must be different from the current one.'),
+    ).toBeInTheDocument();
+    expect(within(form).getByLabelText('New password')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('explains other failures under the form', async () => {
+    mockFetch(
+      localApi([current], (call) =>
+        call.path === '/api/v1/me/password'
+          ? apiError(429, 'too_many_attempts', 'Too many attempts. Wait 12 seconds and try again.')
+          : undefined,
+      ),
+    );
+    renderApp('/account');
+    const form = await fill('old password here', 'a brand new passphrase');
+    expect(await within(form).findByText(/Too many attempts/)).toBeInTheDocument();
+  });
+});
