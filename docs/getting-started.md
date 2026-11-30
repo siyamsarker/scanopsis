@@ -313,7 +313,9 @@ If the command prints nothing, an administrator already exists. Go to
    the next steps.
 4. In your authenticator app, add an account and scan the QR code. If you
    cannot scan it, type the key shown under the code, in groups of four, or
-   copy it with **Copy key**. Select **Next**.
+   copy it with **Copy key**. The app lists the entry as **Scanopsis** with
+   your username and the host name of `SCANOPSIS_PUBLIC_URL`, for example
+   `root@scanopsis.example.com`. Select **Next**.
 5. Enter the 6-digit code from the app. It is checked as soon as the sixth
    digit is in. A code changes every 30 seconds, so be quick. The page **Save
    your recovery codes** shows 10 codes.

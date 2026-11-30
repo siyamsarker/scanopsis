@@ -172,7 +172,7 @@ func serveApp(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		return err
 	}
 	mfa := auth.NewMFA(q, sessions, rec, resolver.IP, auth.MFAOptions{
-		Issuer: "Scanopsis", Box: box, Limiter: auth.NewRateLimiter(30*time.Second, 5, nil), Logger: log,
+		Issuer: "Scanopsis", Host: cfg.PublicURL.Hostname(), Box: box, Limiter: auth.NewRateLimiter(30*time.Second, 5, nil), Logger: log,
 		RecoveryKey: recoveryKey,
 	})
 	localLogin := auth.NewLocalLogin(q, sessions, rec, resolver.IP,

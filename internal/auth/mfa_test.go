@@ -195,6 +195,7 @@ func newMFAFixture(t *testing.T) *mfaFixture {
 	f.store.sessions = ss
 	f.mfa = NewMFA(f.store, s, f.audit, func(*http.Request) netip.Addr { return netip.MustParseAddr("203.0.113.9") }, MFAOptions{
 		Issuer:      "Scanopsis",
+		Host:        "scanopsis.example.com",
 		Box:         box,
 		Limiter:     f.limiter,
 		Now:         clk.Now,
@@ -305,7 +306,7 @@ func TestMFAStartEnrollment(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := u.Query()
-	if u.Scheme != "otpauth" || u.Host != "totp" || u.Path != "/Scanopsis:local:vic" {
+	if u.Scheme != "otpauth" || u.Host != "totp" || u.Path != "/Scanopsis:vic@scanopsis.example.com" {
 		t.Fatalf("uri %s", u)
 	}
 	if q.Get("secret") != secret || q.Get("issuer") != "Scanopsis" || q.Get("algorithm") != "SHA1" ||
@@ -1186,6 +1187,18 @@ func TestCheckCodeAuditDetail(t *testing.T) {
 		if e.Action != audit.ActionMFAFailed || e.Actor != "local:vic" ||
 			e.Detail["method"] != tc.method || e.Detail["ip"] != testIP.String() {
 			t.Fatalf("audit event for %q: %+v", tc.code, e)
+		}
+	}
+}
+
+func TestTOTPAccountName(t *testing.T) {
+	for _, c := range []struct{ username, host, want string }{
+		{"root", "scanopsis.example.com", "root@scanopsis.example.com"},
+		{"jane.doe", "scanopsis.example.com", "jane.doe@scanopsis.example.com"},
+		{"root", "", "root"},
+	} {
+		if got := totpAccountName(c.username, c.host); got != c.want {
+			t.Errorf("totpAccountName(%q, %q) = %q, want %q", c.username, c.host, got, c.want)
 		}
 	}
 }

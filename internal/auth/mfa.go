@@ -111,6 +111,10 @@ type MFAStore interface {
 type MFAOptions struct {
 	// Issuer is the application name shown by authenticator apps.
 	Issuer string
+	// Host is the host name of the public URL. Authenticator apps show the
+	// account as username@Host, so the entries of two installations differ.
+	// Empty shows the username alone.
+	Host string
 	// Box encrypts TOTP secrets, with the purpose "totp:<userID>".
 	Box *secretbox.Box
 	// Limiter limits attempts per user for confirm and verify; callers use
@@ -145,6 +149,15 @@ func NewMFA(s MFAStore, sessions *Sessions, audit AuditRecorder, clientIP func(*
 	return &MFA{store: s, sessions: sessions, audit: audit, clientIP: clientIP, opts: opts}
 }
 
+// totpAccountName is the account an authenticator app shows under the
+// issuer: the username and the host name of this installation.
+func totpAccountName(username, host string) string {
+	if host == "" {
+		return username
+	}
+	return username + "@" + host
+}
+
 func totpPurpose(userID int64) string { return "totp:" + strconv.FormatInt(userID, 10) }
 
 var totpValidate = totp.ValidateOpts{Period: totpPeriod, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1}
@@ -162,7 +175,7 @@ func (m *MFA) StartEnrollmentHandler() http.Handler {
 		}
 		key, err := totp.Generate(totp.GenerateOpts{
 			Issuer:      m.opts.Issuer,
-			AccountName: p.Source + ":" + p.Username,
+			AccountName: totpAccountName(p.Username, m.opts.Host),
 			Period:      totpPeriod,
 			SecretSize:  totpSecretSize,
 			Digits:      otp.DigitsSix,

@@ -45,7 +45,7 @@ func TestIntegrationMFAEnrolVerifyReplayRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := NewMFA(q, sessions, rec, clientip.New(nil).IP, MFAOptions{
-		Issuer: "Scanopsis", Box: box, Limiter: NewRateLimiter(30*time.Second, 50, nil), Now: clk.Now,
+		Issuer: "Scanopsis", Host: "scanopsis.example.com", Box: box, Limiter: NewRateLimiter(30*time.Second, 50, nil), Now: clk.Now,
 		RecoveryKey: recoveryKey,
 	})
 
@@ -105,9 +105,18 @@ func TestIntegrationMFAEnrolVerifyReplayRecovery(t *testing.T) {
 		t.Fatalf("verify before enrolment: %d %s", w.Code, w.Body)
 	}
 	w = call(m.StartEnrollmentHandler(), c1, "")
-	var enr struct{ Secret string }
+	var enr struct {
+		Secret string
+		URI    string `json:"otpauth_uri"`
+	}
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &enr) != nil {
 		t.Fatalf("start: %d %s", w.Code, w.Body)
+	}
+	// Authenticator apps show the issuer and the account; the account names
+	// the user and the installation, so entries of two installations differ.
+	if !strings.HasPrefix(enr.URI, "otpauth://totp/Scanopsis:root@scanopsis.example.com?") ||
+		!strings.Contains(enr.URI, "issuer=Scanopsis") {
+		t.Fatalf("otpauth URI %q", enr.URI)
 	}
 	stored, err := q.GetUser(ctx, user.ID)
 	if err != nil || bytes.Contains(stored.TotpSecretEnc, []byte(enr.Secret)) || stored.TotpEnabledAt.Valid {
