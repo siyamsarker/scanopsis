@@ -8,10 +8,6 @@
 SonarQube and Trivy results from your GitLab CI/CD pipelines, side by side.
 
 [![Version](https://img.shields.io/badge/version-0.4.3-4f46e5?style=flat-square)](docs/versions.md)
-[![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
-[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](web/package.json)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?style=flat-square&logo=postgresql&logoColor=white)](docs/deployment.md)
-[![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED?style=flat-square&logo=docker&logoColor=white)](docs/getting-started.md)
 [![License](https://img.shields.io/badge/license-Apache%202.0-2E8B57?style=flat-square)](LICENSE)
 
 [Quick start](#quick-start) · [Documentation](#documentation) · [Screenshots](#screenshots) · [Report a problem](https://github.com/siyamsarker/scanopsis/issues)
