@@ -100,8 +100,8 @@ type Deps struct {
 	MySessionEnd        http.Handler
 	SettingsList        http.Handler
 	SettingsUpdate      http.Handler
-	// Updates reports what the check for new versions found; nil answers
-	// GET /api/v1/updates with 404 not_enabled.
+	// Updates reports what the check for new versions found, for GET
+	// /api/v1/updates.
 	Updates func() updates.Status
 
 	// Features maps OpenAPI operation IDs (for example "ingestTrivy",

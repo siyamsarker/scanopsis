@@ -43,7 +43,3 @@ func TestUpdates(t *testing.T) {
 		t.Fatalf("body = %v, want %v", got, want)
 	}
 }
-
-func TestUpdatesNotEnabled(t *testing.T) {
-	assertError(t, newEnv(t, nil).do("GET", "/api/v1/updates", "admin", ""), 404, "not_enabled")
-}

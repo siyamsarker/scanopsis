@@ -115,8 +115,8 @@ func New(client *http.Client, current string, enabled func() bool, log *slog.Log
 }
 
 // Run checks a minute after it starts and then once a day until ctx ends.
-// While the setting is off nothing is sent; once it is turned on, a check
-// follows within a minute.
+// While the setting is off nothing is sent and the last result is
+// forgotten; once it is turned on, a check follows within a minute.
 func (c *Checker) Run(ctx context.Context) {
 	t := time.NewTicker(c.tick)
 	defer t.Stop()
@@ -129,6 +129,7 @@ func (c *Checker) Run(ctx context.Context) {
 		}
 		if !c.enabled() {
 			last = time.Time{}
+			c.forget()
 			continue
 		}
 		if !last.IsZero() && time.Since(last) < c.every {
@@ -169,6 +170,10 @@ func (c *Checker) check(ctx context.Context) {
 	if ctx.Err() != nil {
 		return // shutting down
 	}
+	// Turned off while the request ran: leave no trace of it.
+	if !c.enabled() {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
@@ -181,6 +186,14 @@ func (c *Checker) check(ctx context.Context) {
 	c.failed = false
 	c.latest = latest
 	c.checkedAt = time.Now().UTC()
+}
+
+// forget drops the last result and ends a streak of failures, so turning
+// the check on again shows nothing older than the next check.
+func (c *Checker) forget() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.latest, c.checkedAt, c.failed = nil, time.Time{}, false
 }
 
 // release is a release branch.

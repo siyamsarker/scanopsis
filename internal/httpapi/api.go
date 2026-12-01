@@ -158,11 +158,7 @@ type updatesBody struct {
 }
 
 // updates reports what the check for new versions found.
-func (s *server) updates(w http.ResponseWriter, r *http.Request) {
-	if s.Updates == nil {
-		NotEnabled("The update check").ServeHTTP(w, r)
-		return
-	}
+func (s *server) updates(w http.ResponseWriter, _ *http.Request) {
 	st := s.Updates()
 	writeJSON(w, http.StatusOK, updatesBody{
 		Enabled: st.Enabled, Current: st.Current, Latest: st.Latest, Available: st.Available,

@@ -328,3 +328,130 @@ func TestStatusLinks(t *testing.T) {
 		t.Errorf("links without an update: %q, %q", s.NotesURL(), s.Command())
 	}
 }
+
+// blockNext makes the fake answer the next requests only once release is
+// closed, then with answer.
+func (g *github) blockNext(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)) (release func()) {
+	t.Helper()
+	ch := make(chan struct{})
+	var once sync.Once
+	release = func() { once.Do(func() { close(ch) }) }
+	t.Cleanup(release)
+	g.set(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-ch:
+			answer(w, r)
+		case <-r.Context().Done():
+		}
+	})
+	return release
+}
+
+// cleared reports whether the checker holds no result and no failure.
+func (c *Checker) cleared() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.latest == nil && c.checkedAt.IsZero() && !c.failed
+}
+
+func TestCheckTurnedOffWhileInFlight(t *testing.T) {
+	for name, answer := range map[string]func(w http.ResponseWriter, r *http.Request){
+		"success": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(refsJSON)) },
+		"failure": func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "oops", http.StatusInternalServerError) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGitHub(t, refsJSON)
+			release := g.blockNext(t, answer)
+			var enabled atomic.Bool
+			enabled.Store(true)
+			var logs bytes.Buffer
+			c := newChecker(g, "v0.5.0", enabled.Load, &logs)
+			done := make(chan struct{})
+			go func() {
+				c.check(context.Background())
+				close(done)
+			}()
+			waitFor(t, "the request", func() bool { return g.requests.Load() == 1 })
+			enabled.Store(false)
+			release()
+			<-done
+
+			enabled.Store(true)
+			if s := c.Status(); s.Latest != "" || s.Available || s.CheckedAt != nil || s.Error != "" {
+				t.Fatalf("status = %+v, want no trace of the check", s)
+			}
+			if logs.Len() != 0 {
+				t.Fatalf("logs:\n%s", logs.String())
+			}
+		})
+	}
+}
+
+func TestRunForgetsResultWhenTurnedOff(t *testing.T) {
+	g := newGitHub(t, refsJSON)
+	var enabled atomic.Bool
+	enabled.Store(true)
+	c := newChecker(g, "v0.5.0", enabled.Load, nil)
+	c.tick = time.Millisecond
+	run(t, c)
+	waitFor(t, "the first check", func() bool { return c.Status().CheckedAt != nil })
+
+	release := g.blockNext(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(refsJSON)) })
+	enabled.Store(false)
+	waitFor(t, "the result to be forgotten", c.cleared)
+	enabled.Store(true)
+	// Until the new check answers, nothing old is shown.
+	if s := c.Status(); s.Latest != "" || s.Available || s.CheckedAt != nil || s.Error != "" {
+		t.Fatalf("status before the new check = %+v", s)
+	}
+	waitFor(t, "the new check", func() bool { return g.requests.Load() == 2 })
+	if s := c.Status(); s.CheckedAt != nil {
+		t.Fatalf("status while the new check runs = %+v", s)
+	}
+	release()
+	waitFor(t, "the new result", func() bool { return c.Status().Latest == "0.10.0" })
+}
+
+func TestRunForgetsFailureWhenTurnedOff(t *testing.T) {
+	g := newGitHub(t, refsJSON)
+	fail := func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "oops", http.StatusInternalServerError) }
+	g.set(fail)
+	var enabled atomic.Bool
+	enabled.Store(true)
+	var logs syncBuffer
+	c := New(g.srv.Client(), "v0.5.0", enabled.Load, slog.New(slog.NewTextHandler(&logs, nil)))
+	c.BaseURL = g.srv.URL
+	c.tick = time.Millisecond
+	run(t, c)
+	waitFor(t, "the failed check", func() bool { return c.Status().Error != "" })
+
+	release := g.blockNext(t, fail)
+	enabled.Store(false)
+	waitFor(t, "the failure to be forgotten", c.cleared)
+	enabled.Store(true)
+	if s := c.Status(); s.Error != "" {
+		t.Fatalf("old error shown: %+v", s)
+	}
+	release()
+	waitFor(t, "the new failure", func() bool { return c.Status().Error != "" })
+	// The streak started again, so the new failure is logged too.
+	waitFor(t, "a second log line", func() bool { return strings.Count(logs.String(), "\n") == 2 })
+}
+
+// syncBuffer is a bytes.Buffer safe for the logger and the test at once.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
