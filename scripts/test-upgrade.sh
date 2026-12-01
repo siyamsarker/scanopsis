@@ -18,6 +18,7 @@ real_git=$(command -v git)
 real_mktemp=$(command -v mktemp)
 real_rm=$(command -v rm)
 real_sleep=$(command -v sleep)
+real_cat=$(command -v cat)
 
 # Keep the user's git configuration out of the throwaway repositories.
 export GIT_CONFIG_NOSYSTEM=1
@@ -67,10 +68,46 @@ cat >"$bin/git" <<'EOF'
 exec "$REAL_GIT" "$@"
 EOF
 
+# kill-script sends TERM (once per case) to the main shell of the script
+# under test: going up from the caller, the topmost of the ancestors whose
+# command line names upgrade.sh (the script's subshells share its command
+# line; test-upgrade.sh does not match).
+cat >"$bin/kill-script" <<'EOF'
+#!/bin/sh
+[ ! -e "$STUB_DIR/killed" ] || exit 0
+: >"$STUB_DIR/killed"
+pid=$PPID target=
+while [ -n "$pid" ] && [ "$pid" -gt 1 ]; do
+  case $(ps -o args= -p "$pid") in
+  */upgrade.sh*) target=$pid ;;
+  *) [ -z "$target" ] || break ;;
+  esac
+  pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+done
+[ -z "$target" ] || kill -TERM "$target"
+EOF
+
+# make can interrupt the script while it builds (STUB_KILL_AT_MAKE).
 cat >"$bin/make" <<'EOF'
 #!/bin/sh
 "$STUB_BIN/record" make "$@"
+[ -z "${STUB_KILL_AT_MAKE:-}" ] || "$STUB_BIN/kill-script"
 exit "${STUB_MAKE_EXIT:-0}"
+EOF
+
+# cat fails, after the shell has already emptied the target, when it copies
+# the script's scanopsis-env temporary file and STUB_ENV_WRITE_FAILS is set:
+# a write of .env that breaks halfway.
+cat >"$bin/cat" <<'EOF'
+#!/bin/sh
+if [ -n "${STUB_ENV_WRITE_FAILS:-}" ]; then
+  case "$*" in *scanopsis-env.*)
+    echo "cat: write error: No space left on device" >&2
+    exit 1
+    ;;
+  esac
+fi
+exec "$REAL_CAT" "$@"
 EOF
 
 # sleep waits only when a case asks for it (STUB_SLEEP seconds).
@@ -138,7 +175,16 @@ fi
 case $sub in
 version) echo "Docker Compose version v5.7.1" ;;
 ps)
-  if [ -z "$running" ]; then echo exited; elif broken "$running"; then echo restarting; else echo running; fi
+  # A one-off container left by an interrupted docker compose run, listed
+  # first (STUB_RUN_LEFTOVER).
+  [ -z "${STUB_RUN_LEFTOVER:-}" ] || echo "scanopsis-scanopsis-run-0a1b2c3d4e5f exited"
+  if [ -z "$running" ]; then
+    echo "scanopsis exited"
+  elif broken "$running"; then
+    echo "scanopsis restarting"
+  else
+    echo "scanopsis running"
+  fi
   ;;
 exec)
   [ -n "$running" ] || { echo "service \"scanopsis\" is not running" >&2; exit 1; }
@@ -149,15 +195,7 @@ exec)
     # STUB_KILL_AT_HEALTH: send TERM (once) to the script's main shell while
     # it waits on this redirected health check. The script's subshells share
     # its command line, so the topmost of them is the main shell.
-    if [ "$running" = "${STUB_KILL_AT_HEALTH:-}" ] && [ ! -e "$STUB_DIR/killed" ]; then
-      : >"$STUB_DIR/killed"
-      pid=$PPID target=
-      while [ -n "$pid" ] && [ "$pid" -gt 1 ]; do
-        case $(ps -o args= -p "$pid") in */upgrade.sh*) target=$pid ;; *) break ;; esac
-        pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
-      done
-      [ -z "$target" ] || kill -TERM "$target"
-    fi
+    [ "$running" != "${STUB_KILL_AT_HEALTH:-}" ] || "$STUB_BIN/kill-script"
     if sick "$running"; then exit 1; fi
     ;;
   -version)
@@ -267,10 +305,11 @@ new_install() {
   echo "scanopsis:v$1" >"$dir/stub/running"
   mkdir -p "$dir/tmp"
   export STUB_CLONE=$clone STUB_DIR=$dir/stub STUB_BIN=$bin REAL_GIT=$real_git CALLS=$dir/calls.log
-  export REAL_MKTEMP=$real_mktemp REAL_RM=$real_rm REAL_SLEEP=$real_sleep TMPDIR=$dir/tmp
+  export REAL_MKTEMP=$real_mktemp REAL_RM=$real_rm REAL_SLEEP=$real_sleep REAL_CAT=$real_cat TMPDIR=$dir/tmp
   : >"$CALLS"
   out=$dir/out.txt
   unset STUB_BROKEN STUB_SICK STUB_WRONG STUB_BAD_CONFIG STUB_BAD_AFTER_UP STUB_KILL_AT_RM STUB_KILL_AT_HEALTH STUB_SLEEP TIMEOUT
+  unset STUB_KILL_AT_MAKE STUB_RUN_LEFTOVER STUB_ENV_WRITE_FAILS
   unset STUB_BACKUP_FAIL STUB_VERSION_LINE STUB_MAKE_EXIT STUB_MISSING_IMAGES SCANOPSIS_UPGRADE_REMOTE
 }
 
@@ -474,6 +513,8 @@ if grep -Eq '^STARTED_AT=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$
 else
   fail "upgrade: STARTED_AT is not RFC 3339: $(grep STARTED_AT "$state")"
 fi
+expect_eq "upgrade: .env.before-upgrade holds .env from before the run" \
+  "$(sed -n 's/^SCANOPSIS_IMAGE=//p' "$clone/deploy/compose/.env.before-upgrade")" "scanopsis:v0.5.0"
 if "$real_git" -C "$clone" status --porcelain | grep -q upgrade-state; then
   fail "upgrade: git sees the state file"
 else
@@ -641,6 +682,94 @@ else
 fi
 if [ -e "$clone/deploy/compose/.upgrade-state" ]; then pass "interrupted during the wait: state file kept"; else fail "interrupted during the wait: state file removed"; fi
 expect_eq "interrupted during the wait: .env names the new image" "$(env_image)" "scanopsis:v0.6.0"
+
+# --------------------------------------------------- more edge cases
+
+# A one-off container of docker compose run left behind is listed first.
+new_install 0.5.0
+export STUB_RUN_LEFTOVER=1
+upgrade 0.6.0
+expect_code 0 "leftover one-off container"
+expect_eq "leftover one-off container: .env names the new image" "$(env_image)" "scanopsis:v0.6.0"
+
+# A closed terminal (every write to stderr fails) and a signal during the
+# build: the clean-up still puts the clone back.
+new_install 0.5.0
+export STUB_KILL_AT_MAKE=1
+code=0
+(cd "$clone" && PATH="$bin:$PATH" SCANOPSIS_UPGRADE_TIMEOUT=30 "$shell" "$script" 0.6.0 </dev/null >"$out" 2</dev/null) || code=$?
+expect_code 1 "interrupted with a closed terminal"
+expect_unchanged "interrupted with a closed terminal"
+
+# The clone is not on the running version (an earlier run was cut short): the
+# way back is the tag of the running version, not HEAD.
+new_install 0.5.0
+"$real_git" -C "$clone" fetch -q --depth 1 origin release/0.6.0:release/0.6.0 tag v0.6.0
+"$real_git" -C "$clone" switch -q release/0.6.0
+upgrade 0.6.0
+expect_code 0 "clone not on the running version"
+expect_eq "clone not on the running version: FROM_REF is v0.5.0" \
+  "$(sed -n 's/^FROM_REF=//p' "$clone/deploy/compose/.upgrade-state")" "$v050"
+
+new_install 0.5.0
+"$real_git" -C "$clone" tag -d v0.5.0 >/dev/null
+upgrade 0.6.0
+expect_code 1 "no tag of the running version"
+expect_out "no tag of the running version: says so" "The clone has no tag v0.5.0"
+expect_no_call "no tag of the running version: no fetch" 'git fetch'
+
+# rollback when the new version is stopped: the current data is backed up
+# first all the same.
+new_install 0.5.0
+upgrade 0.6.0
+expect_code 0 "rollback with the new version stopped: upgrade"
+: >"$CALLS"
+: >"$STUB_DIR/running"
+upgrade rollback
+expect_code 0 "rollback with the new version stopped"
+expect_order "rollback with the new version stopped: backup first" \
+  'admin backup --note before going back to 0\.5\.0 \| env=scanopsis:v0\.6\.0 state=yes image=scanopsis:v0\.6\.0$' \
+  'admin restore --at-backup-schema scanopsis-backup-20261201T045651Z-manual-abcde1\.tar\.gz' \
+  'compose up -d \| env=scanopsis:v0\.5\.0'
+expect_out "rollback with the new version stopped: names the copy" "they stay in the backup scanopsis-backup-20261201T045652Z-manual-abcde2.tar.gz"
+
+new_install 0.5.0
+upgrade 0.6.0
+expect_code 0 "rollback with a failing backup: upgrade"
+: >"$CALLS"
+export STUB_BROKEN="scanopsis:v0.6.0" STUB_BACKUP_FAIL=1
+upgrade rollback
+expect_code 1 "rollback with a failing backup"
+expect_out "rollback with a failing backup: says so" "The backup of the current data failed."
+expect_no_call "rollback with a failing backup: nothing stopped or restored" 'compose (stop|up)|admin restore'
+expect_eq "rollback with a failing backup: .env still names the new image" "$(env_image)" "scanopsis:v0.6.0"
+if [ -e "$clone/deploy/compose/.upgrade-state" ]; then pass "rollback with a failing backup: state file kept"; else fail "rollback with a failing backup: state file removed"; fi
+
+# An interrupt during the trial of the old version: .env and the clone go
+# back to the new version, the state file stays.
+new_install 0.5.0
+upgrade 0.6.0
+expect_code 0 "interrupted during the trial: upgrade"
+: >"$CALLS"
+export STUB_BAD_CONFIG="scanopsis:v0.6.0" STUB_KILL_AT_HEALTH="scanopsis:v0.6.0"
+"$real_rm" -f "$STUB_DIR/killed"
+upgrade rollback
+expect_code 1 "interrupted during the trial"
+expect_out "interrupted during the trial: says so" "Interrupted. deploy/compose/.env and the clone are back as they were, on 0.6.0"
+expect_eq "interrupted during the trial: .env names the new image" "$(env_image)" "scanopsis:v0.6.0"
+expect_eq "interrupted during the trial: clone on release/0.6.0" "$(branch) $(head_commit)" "release/0.6.0 $v060"
+if [ -e "$clone/deploy/compose/.upgrade-state" ]; then pass "interrupted during the trial: state file kept"; else fail "interrupted during the trial: state file removed"; fi
+
+# A write of .env that fails halfway leaves .env as it was, and the message
+# names the copy.
+new_install 0.5.0
+before=$("$real_cat" "$clone/deploy/compose/.env")
+export STUB_ENV_WRITE_FAILS=1
+upgrade 0.6.0
+expect_code 1 "failed .env write"
+expect_out "failed .env write: names the copy" "deploy/compose/.env.before-upgrade is a copy of .env from before this run."
+expect_eq "failed .env write: .env is whole" "$("$real_cat" "$clone/deploy/compose/.env")" "$before"
+expect_unchanged "failed .env write"
 
 # --------------------------------------------------- rollback edge cases
 

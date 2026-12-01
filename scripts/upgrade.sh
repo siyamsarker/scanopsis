@@ -145,6 +145,7 @@ find_root() {
   fi
   compose_dir=$root/$compose_rel
   env_file=$compose_dir/.env
+  env_copy=$compose_dir/.env.before-upgrade
   state_file=$root/$state_rel
 }
 
@@ -154,17 +155,27 @@ env_image() {
 }
 
 # set_env_image <image>: change SCANOPSIS_IMAGE in .env, keeping the file
-# itself (owner, mode) and every other line.
+# itself (owner, mode) and every other line. The first change of a run keeps
+# a copy of .env as it was in .env.before-upgrade, and a write that fails
+# halfway puts .env back from that copy.
 set_env_image() {
+  if [ -z "$env_copied" ]; then
+    cp -p "$env_file" "$env_copy" || return 1
+    env_copied=1
+  fi
   env_tmp=$(mktemp "${TMPDIR:-/tmp}/scanopsis-env.XXXXXX") || return 1
-  if sed "s|^SCANOPSIS_IMAGE=.*|SCANOPSIS_IMAGE=$1|" "$env_file" >"$env_tmp" &&
-    cat "$env_tmp" >"$env_file"; then
-    rm -f "$env_tmp"
-    return 0
+  if sed "s|^SCANOPSIS_IMAGE=.*|SCANOPSIS_IMAGE=$1|" "$env_file" >"$env_tmp"; then
+    if cat "$env_tmp" >"$env_file"; then
+      rm -f "$env_tmp"
+      return 0
+    fi
+    cat "$env_copy" >"$env_file" 2>/dev/null || :
   fi
   rm -f "$env_tmp"
   return 1
 }
+
+env_hint="deploy/compose/.env.before-upgrade is a copy of .env from before this run."
 
 # check_clean: tracked files without local changes, so that switching
 # versions replaces nothing of yours and the image gets a clean version.
@@ -213,7 +224,8 @@ switch_back() {
 put_back() {
   if ! set_env_image "$s_from_image" || ! switch_back "$s_from_ref" "$s_from_version"; then
     stop "Could not put deploy/compose/.env and the clone back on $s_from_version." \
-      "The output above shows why. Set SCANOPSIS_IMAGE=$s_from_image in deploy/compose/.env and run git switch release/$s_from_version, then delete $state_rel."
+      "The output above shows why. Set SCANOPSIS_IMAGE=$s_from_image in deploy/compose/.env and run git switch release/$s_from_version, then delete $state_rel." \
+      "$env_hint"
   fi
   rm -f "$state_file"
 }
@@ -250,8 +262,13 @@ admin_run() {
   (cd "$compose_dir" && SCANOPSIS_IMAGE=$run_image docker compose run --rm --no-deps -T scanopsis admin "$@")
 }
 
+# container_state: the state of the server's own container. docker compose
+# ps also lists one-off containers of docker compose run (named
+# <project>-scanopsis-run-<id>), for example one left by an interrupted
+# backup; they are skipped.
 container_state() {
-  compose ps --all --format '{{.State}}' scanopsis 2>/dev/null | head -n 1
+  compose ps --all --format '{{.Name}} {{.State}}' scanopsis 2>/dev/null |
+    awk '$1 !~ /-run-/ { print $2; exit }'
 }
 
 is_healthy() {
@@ -376,12 +393,24 @@ phase=
 # shellcheck disable=SC2329 # called by the trap in main
 on_interrupt() {
   trap - INT TERM HUP
+  # A closed terminal makes every write fail; the clean-up below must run
+  # anyway, so no failure ends the handler early.
+  set +e
   # The signal may arrive during a call whose output goes to /dev/null, such
   # as is_healthy: that redirection is still in effect here. Go back to the
   # output the script started with (saved in main) before saying anything.
   exec 1>&8 2>&9
-  printf '\n' >&2
+  printf '\n' >&2 2>/dev/null || :
   case $phase in
+  trial)
+    if set_env_image "$trial_image" && end_trial; then
+      stop "Interrupted. deploy/compose/.env and the clone are back as they were, on $s_to_version; nothing else was changed." \
+        "To go back to $s_from_version, run: scripts/upgrade.sh rollback"
+    fi
+    stop "Interrupted. deploy/compose/.env or the clone could not be put back on $s_to_version." \
+      "Set SCANOPSIS_IMAGE=$trial_image in deploy/compose/.env and run git switch release/$s_to_version, then run: scripts/upgrade.sh rollback" \
+      "$env_hint"
+    ;;
   switched | state)
     if [ "$phase" = state ]; then
       [ "$(env_image)" = "$s_from_image" ] || set_env_image "$s_from_image" || true
@@ -432,7 +461,8 @@ go_back() {
   fi
   say "$restore_out"
   set_env_image "$s_from_image" || stop "Could not set SCANOPSIS_IMAGE=$s_from_image in deploy/compose/.env." \
-    "The data is restored and Scanopsis is stopped. Fix the file's permissions, then run: scripts/upgrade.sh rollback"
+    "The data is restored and Scanopsis is stopped. Fix the file's permissions or free disk space, then run: scripts/upgrade.sh rollback" \
+    "$env_hint"
   switch_back "$s_from_ref" "$s_from_version" || stop "Could not switch the clone back to $s_from_version." \
     "The data is restored and deploy/compose/.env names $s_from_image. The output above shows why the switch failed." \
     "Switch it with git switch release/$s_from_version, then start Scanopsis in deploy/compose with docker compose up -d."
@@ -516,6 +546,15 @@ check_target() {
     "Set SCANOPSIS_IMAGE to the image that runs now, or build it again as docs/versions.md describes, then run this command again."
 }
 
+# find_from_ref: the commit of the running version, where every way back puts
+# the clone. The clone itself may be elsewhere, for example after an
+# interrupted run, so the tag decides, not HEAD.
+find_from_ref() {
+  from_ref=$(git rev-parse -q --verify "refs/tags/v$running_version^{commit}" 2>/dev/null) || from_ref=
+  [ -n "$from_ref" ] || stop "The clone has no tag v$running_version, the version that runs, so a way back would not know where to put the clone." \
+    "Fetch the tag with git fetch --depth 1 origin tag v$running_version, then run this command again."
+}
+
 fetch_version() {
   remote=${SCANOPSIS_UPGRADE_REMOTE:-origin}
   say "Fetching version $target from $remote."
@@ -549,10 +588,10 @@ hand_over() {
 
 show_changes() {
   say "" "Changes to the Compose files from $running_version to $target (lines with + are new):"
-  if git diff --quiet HEAD "v$target" -- "$compose_rel"; then
+  if git diff --quiet "$from_ref" "v$target" -- "$compose_rel"; then
     say "(none)"
   else
-    git --no-pager diff HEAD "v$target" -- "$compose_rel"
+    git --no-pager diff "$from_ref" "v$target" -- "$compose_rel"
   fi
   say "" "Add the new settings you need to deploy/compose/.env; .env, the secrets and the data stay as they are." \
     "Read what changes from $running_version first: $repo_url/blob/release/$target/docs/versions.md#from-$(printf '%s' "$running_version" | tr -d .)" ""
@@ -563,6 +602,7 @@ upgrade_main() {
   check_running
   check_unfinished
   check_target
+  find_from_ref
   if [ "$handover" = 0 ]; then
     fetch_version
     hand_over
@@ -576,7 +616,7 @@ upgrade_main() {
     stop "Stopped. Nothing was changed."
   fi
 
-  s_from_version=$running_version s_from_image=$current_image s_from_ref=$(git rev-parse HEAD)
+  s_from_version=$running_version s_from_image=$current_image s_from_ref=$from_ref
   s_to_version=$target s_to_image=$to_image
 
   phase=switched
@@ -624,7 +664,8 @@ upgrade_main() {
     switch_back "$s_from_ref" "$s_from_version"
     phase=
     stop "Could not set SCANOPSIS_IMAGE=$to_image in deploy/compose/.env." \
-      "Nothing was changed: the clone is back on $s_from_version and Scanopsis $s_from_version still runs."
+      "Nothing was changed: the clone is back on $s_from_version and Scanopsis $s_from_version still runs." \
+      "$env_hint"
   fi
   phase=started
 
@@ -665,17 +706,22 @@ try_old_version() {
   trial_image=$(env_image)
   trial_ref=$(git rev-parse HEAD)
   trial_branch=$(git symbolic-ref -q --short HEAD || true)
+  phase=trial
   if set_env_image "$s_from_image" && switch_back "$s_from_ref" "$s_from_version" &&
     is_healthy && [ "$(probe_version)" = "v$s_from_version" ]; then
     rm -f "$state_file"
+    phase=
     say "The Compose files of $s_to_version do not load here (the error is above), and $s_from_version answers."
     old_still_runs
     exit 0
   fi
   if ! set_env_image "$trial_image" || ! end_trial; then
+    phase=
     stop "Could not put deploy/compose/.env and the clone back on $s_to_version." \
-      "The output above shows why. Set SCANOPSIS_IMAGE=$trial_image in deploy/compose/.env and run git switch release/$s_to_version, then fix the Compose error and run: scripts/upgrade.sh rollback"
+      "The output above shows why. Set SCANOPSIS_IMAGE=$trial_image in deploy/compose/.env and run git switch release/$s_to_version, then fix the Compose error and run: scripts/upgrade.sh rollback" \
+      "$env_hint"
   fi
+  phase=
   stop_cannot_load
 }
 
@@ -698,7 +744,7 @@ rollback_main() {
     try_old_version
   fi
 
-  kept=
+  tag=
   if is_healthy; then
     tag=$(probe_version)
     if [ "$tag" = "v$s_from_version" ]; then
@@ -708,18 +754,29 @@ rollback_main() {
     fi
     [ "$tag" = "v$s_to_version" ] || stop "The running Scanopsis reports ${tag:-no version}, not v$s_to_version from the last upgrade ($state_rel)." \
       "If you changed the version by hand since, go back by hand as docs/versions.md describes, and delete $state_rel."
-    say "Backing up the current data first, so that nothing since the upgrade is lost."
-    make_backup "$s_to_image" "before going back to $s_from_version" || stop "The backup of the current data failed." \
-      "The output above shows why. Nothing was changed: Scanopsis $s_to_version still runs."
+  fi
+
+  # Whatever runs, keep a copy of the data first: the way back restores the
+  # backup from before the upgrade, and everything since would be lost.
+  kept=
+  say "Backing up the current data first, so that nothing since the upgrade is lost."
+  if make_backup "$s_to_image" "before going back to $s_from_version"; then
     kept=$backup_name
     say "Backup written: $kept (in deploy/compose/backups)."
+  elif [ "$unattended" = 1 ]; then
+    stop "The backup of the current data failed." \
+      "The output above shows why. Nothing was changed. Fix the cause, then run: scripts/upgrade.sh rollback" \
+      "If the database is stopped, start it first: docker compose up -d db in deploy/compose, or your own PostgreSQL."
+  elif ! ask "The backup of the current data failed (the output above shows why). Go back to $s_from_version anyway, losing the changes since the upgrade?"; then
+    stop "Stopped. Nothing was changed." \
+      "Fix the cause of the failed backup, then run: scripts/upgrade.sh rollback"
   fi
 
   say "" "This goes back to Scanopsis $s_from_version with the backup from $(backup_time "$s_backup") ($s_backup), made before the upgrade to $s_to_version."
   if [ -n "$kept" ]; then
     say "Scans and changes since then are not in it; they stay in the backup $kept."
   else
-    say "Scans and changes since then are not in it."
+    say "Scans and changes since then are not in it, and there is no copy of them."
   fi
   if [ "$unattended" = 0 ] && ! ask "Go back to $s_from_version now?"; then
     stop "Stopped. Nothing was changed${kept:+ apart from the new backup}."
@@ -730,7 +787,7 @@ rollback_main() {
 # -------------------------------------------------------------------- main
 
 main() {
-  yes=0 handover=0 target='' have_target=0
+  yes=0 handover=0 target='' have_target=0 env_copied=
   for arg in "$@"; do
     case $arg in
     --help | -h)

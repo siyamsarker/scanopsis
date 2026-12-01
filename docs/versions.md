@@ -149,8 +149,9 @@ The command does the upgrade in these steps:
    the Backups page with the note `before the upgrade to 0.6.0`. If the build
    or the backup fails, the command switches the clone back and stops; the
    old version keeps running.
-6. It writes what the way back needs (the old image, the old commit and the
-   backup) to `deploy/compose/.upgrade-state`, sets
+6. It writes what the way back needs (the old image, the commit of the old
+   version and the backup) to `deploy/compose/.upgrade-state`, keeps a copy
+   of `.env` as `deploy/compose/.env.before-upgrade`, sets
    `SCANOPSIS_IMAGE=scanopsis:v0.6.0` in `.env` and runs
    `docker compose up -d`.
 7. It waits until the new version answers and prints the
@@ -258,9 +259,12 @@ once the old version runs again.
 ```
 
 This goes back to the version that ran before the last upgrade with the
-command. If the new version runs, it first backs up the current data with the
-note `before going back to 0.5.0`, so the scans since the upgrade are kept in
-a file. Then it names the time of the backup it goes back to, asks, and goes
+command. It first backs up the current data with the note
+`before going back to 0.5.0`, whether the new version runs or not, so the
+scans since the upgrade are kept in a file. If that backup fails, for example
+because the database is stopped, it stops without changing anything; with a
+terminal it first asks whether to go back anyway, without that copy (the
+answer defaults to no). Then it names the time of the backup it goes back to, asks, and goes
 back as described above. The question defaults to no, so type `y`. A real run
 (the names and times on your host differ; the progress lines of Docker
 Compose are left out):
@@ -748,11 +752,27 @@ step 3.
    make image IMAGE=scanopsis:v0.2.0
    ```
 
-2. Set `SCANOPSIS_IMAGE=scanopsis:v0.2.0` in `deploy/compose/.env`.
+2. If the version you go back from is 0.6.0 or later and the backup was
+   made by Scanopsis (**Back up now**, `admin backup` or the upgrade command),
+   restore it with that newer version's image, before you change `.env`. The
+   newer version knows the tables it added and removes them:
 
-3. Restore the backup and start the old version, as the
-   [deployment guide](deployment.md#roll-back) describes. Without a
-   database change, only run `docker compose up -d` in `deploy/compose`.
+   ```sh
+   cd deploy/compose
+   docker compose stop scanopsis
+   docker compose run --rm --no-deps scanopsis admin restore --at-backup-schema <backup file name>
+   ```
+
+   See [back up and go back from the command line](operations.md#back-up-and-go-back-from-the-command-line).
+   Then set `SCANOPSIS_IMAGE=scanopsis:v0.2.0` in `deploy/compose/.env` and
+   run `docker compose up -d`.
+
+3. Otherwise (0.5.0 and older have no such command, or the backup is a
+   `pg_dump` file), set `SCANOPSIS_IMAGE=scanopsis:v0.2.0` in
+   `deploy/compose/.env`, then restore the backup and start the old version,
+   as the [deployment guide](deployment.md#roll-back) describes. Without a
+   database change, only set the image and run `docker compose up -d` in
+   `deploy/compose`.
 
 Versions before 0.4.0 keep the database in a Docker volume, not in
 `data/postgres`. To go back to one, use the `compose.yaml` of that version and
