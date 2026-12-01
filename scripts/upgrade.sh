@@ -376,6 +376,10 @@ phase=
 # shellcheck disable=SC2329 # called by the trap in main
 on_interrupt() {
   trap - INT TERM HUP
+  # The signal may arrive during a call whose output goes to /dev/null, such
+  # as is_healthy: that redirection is still in effect here. Go back to the
+  # output the script started with (saved in main) before saying anything.
+  exec 1>&8 2>&9
   printf '\n' >&2
   case $phase in
   switched | state)
@@ -761,6 +765,7 @@ main() {
   # Only .env decides the image of the installation.
   unset SCANOPSIS_IMAGE
 
+  exec 8>&1 9>&2
   trap on_interrupt INT TERM HUP
   if [ "$target" = rollback ]; then
     rollback_main

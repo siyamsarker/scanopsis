@@ -295,10 +295,11 @@ out of an emergency, see
 ### First upgrade from 0.5.0
 
 0.5.0 has no upgrade command. Run this once, in the root folder of the clone;
-it takes the command from 0.6.0 and runs it, with the steps above:
+it copies the command of 0.6.0 into a temporary file, runs it with the steps
+above, and removes the file:
 
 ```sh
-git fetch --depth 1 origin tag v0.6.0 && f=$(mktemp) && git show v0.6.0:scripts/upgrade.sh > "$f" && sh "$f" 0.6.0
+git fetch --depth 1 origin tag v0.6.0 && f=$(mktemp) && git show v0.6.0:scripts/upgrade.sh > "$f" && sh "$f" 0.6.0; rm -f "$f"
 ```
 
 From then on, the clone has `scripts/upgrade.sh`. A `rollback` to 0.5.0 puts

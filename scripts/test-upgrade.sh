@@ -145,7 +145,21 @@ exec)
   while [ "$1" != /scanopsis ]; do shift; done
   shift
   case $1 in
-  healthcheck) if sick "$running"; then exit 1; fi ;;
+  healthcheck)
+    # STUB_KILL_AT_HEALTH: send TERM (once) to the script's main shell while
+    # it waits on this redirected health check. The script's subshells share
+    # its command line, so the topmost of them is the main shell.
+    if [ "$running" = "${STUB_KILL_AT_HEALTH:-}" ] && [ ! -e "$STUB_DIR/killed" ]; then
+      : >"$STUB_DIR/killed"
+      pid=$PPID target=
+      while [ -n "$pid" ] && [ "$pid" -gt 1 ]; do
+        case $(ps -o args= -p "$pid") in */upgrade.sh*) target=$pid ;; *) break ;; esac
+        pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+      done
+      [ -z "$target" ] || kill -TERM "$target"
+    fi
+    if sick "$running"; then exit 1; fi
+    ;;
   -version)
     if [ -n "${STUB_VERSION_LINE:-}" ]; then
       echo "$STUB_VERSION_LINE"
@@ -256,7 +270,7 @@ new_install() {
   export REAL_MKTEMP=$real_mktemp REAL_RM=$real_rm REAL_SLEEP=$real_sleep TMPDIR=$dir/tmp
   : >"$CALLS"
   out=$dir/out.txt
-  unset STUB_BROKEN STUB_SICK STUB_WRONG STUB_BAD_CONFIG STUB_BAD_AFTER_UP STUB_KILL_AT_RM STUB_SLEEP TIMEOUT
+  unset STUB_BROKEN STUB_SICK STUB_WRONG STUB_BAD_CONFIG STUB_BAD_AFTER_UP STUB_KILL_AT_RM STUB_KILL_AT_HEALTH STUB_SLEEP TIMEOUT
   unset STUB_BACKUP_FAIL STUB_VERSION_LINE STUB_MAKE_EXIT STUB_MISSING_IMAGES SCANOPSIS_UPGRADE_REMOTE
 }
 
@@ -610,6 +624,24 @@ else
 fi
 if [ -e "$clone/deploy/compose/.upgrade-state" ]; then fail "interrupted after the way back switched the clone: state file kept"; else pass "interrupted after the way back switched the clone: state file removed"; fi
 
+# An interrupt while the wait runs a health check whose output goes to
+# /dev/null: the message must still reach stderr.
+new_install 0.5.0
+export STUB_SICK="scanopsis:v0.6.0" STUB_KILL_AT_HEALTH="scanopsis:v0.6.0"
+err=$dir/err.txt
+code=0
+(cd "$clone" && PATH="$bin:$PATH" SCANOPSIS_UPGRADE_TIMEOUT=30 "$shell" "$script" 0.6.0 </dev/null >"$out" 2>"$err") || code=$?
+expect_code 1 "interrupted during the wait"
+if grep -qF "scanopsis upgrade: Interrupted while Scanopsis 0.6.0 starts." "$err" &&
+  grep -qF "To go back to 0.5.0, run: scripts/upgrade.sh rollback" "$err"; then
+  pass "interrupted during the wait: the message is on stderr"
+else
+  fail "interrupted during the wait: stderr lacks the message"
+  sed 's/^/     | /' "$err"
+fi
+if [ -e "$clone/deploy/compose/.upgrade-state" ]; then pass "interrupted during the wait: state file kept"; else fail "interrupted during the wait: state file removed"; fi
+expect_eq "interrupted during the wait: .env names the new image" "$(env_image)" "scanopsis:v0.6.0"
+
 # --------------------------------------------------- rollback edge cases
 
 # interrupted_upgrade: the clone and .env on 0.6.0 and a state file, while
@@ -671,18 +703,17 @@ expect_no_call "rollback without the new image: Scanopsis untouched" 'docker com
 
 # ------------------------------------------- the bootstrap from 0.5.0
 
-# As the guide gives it: the script of 0.6.0 from a temporary file.
+# The command exactly as docs/versions.md gives it.
+bootstrap=$(grep -E '^git fetch --depth 1 origin tag v[0-9.]+ && f=\$\(mktemp\)' "$here/../docs/versions.md" || true)
+if [ -n "$bootstrap" ]; then pass "bootstrap: found in docs/versions.md"; else fail "bootstrap: not found in docs/versions.md"; fi
 new_install 0.5.0
-"$real_git" -C "$clone" fetch -q --depth 1 origin tag v0.6.0
-boot=$("$real_mktemp")
-"$real_git" -C "$clone" show v0.6.0:scripts/upgrade.sh >"$boot"
 code=0
-(cd "$clone" && PATH="$bin:$PATH" SCANOPSIS_UPGRADE_TIMEOUT=30 "$shell" "$boot" 0.6.0 </dev/null >"$out" 2>&1) || code=$?
+(cd "$clone" && PATH="$bin:$PATH" SCANOPSIS_UPGRADE_TIMEOUT=30 sh -c "$bootstrap" </dev/null >"$out" 2>&1) || code=$?
 expect_code 0 "bootstrap"
 if grep -q 'Handing over' "$out"; then fail "bootstrap: handed over a second time"; else pass "bootstrap: no second hand-over"; fi
 expect_eq "bootstrap: .env names the new image" "$(env_image)" "scanopsis:v0.6.0"
-if [ -e "$boot" ]; then pass "bootstrap: its file is left alone"; else fail "bootstrap: its file was removed"; fi
-"$real_rm" -f "$boot"
+expect_call "bootstrap: makes its temporary file" '^mktemp '
+if [ -z "$(ls -A "$TMPDIR")" ]; then pass "bootstrap: no temporary file left"; else fail "bootstrap: left $(ls -A "$TMPDIR")"; fi
 
 # --------------------------------------------------------------- hand-over
 
