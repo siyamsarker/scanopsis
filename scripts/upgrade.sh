@@ -208,7 +208,8 @@ switch_back() {
 }
 
 # put_back: the old version was never stopped. Put .env and the clone back
-# on it and forget the upgrade.
+# on it and forget the upgrade. Only for cases where the new version provably
+# never started: otherwise the backup must be restored.
 put_back() {
   if ! set_env_image "$s_from_image" || ! switch_back "$s_from_ref" "$s_from_version"; then
     stop "Could not put deploy/compose/.env and the clone back on $s_from_version." \
@@ -217,14 +218,23 @@ put_back() {
   rm -f "$state_file"
 }
 
-# stop_not_loading: the Compose files of the new version do not load here.
-# docker compose printed why just before.
+# stop_not_loading: docker compose up -d failed because the Compose files of
+# the new version do not load here (docker compose printed why), so the new
+# version never started and the old one was never stopped.
 stop_not_loading() {
   put_back
   phase=
   stop "The Compose files of $s_to_version do not load here (the Compose error is above), so $s_to_version never started and $s_from_version was not stopped." \
     "Nothing was changed: deploy/compose/.env and the clone are back on $s_from_version." \
     "Add the setting the error names to deploy/compose/.env, or compare deploy/compose with the new version (git diff HEAD v$s_to_version -- deploy/compose), then run this command again."
+}
+
+# stop_cannot_load: the Compose files stopped loading after the new version
+# may have started. Change nothing and keep the state file: the way back
+# still has to restore the backup.
+stop_cannot_load() {
+  stop "docker compose cannot load the files of $s_to_version now (the error is above)." \
+    "Nothing was changed by the way back yet. Fix that in deploy/compose/.env, for example add the setting the error names, then run: scripts/upgrade.sh rollback"
 }
 
 # ----------------------------------------------------------------- Docker
@@ -404,7 +414,7 @@ go_back() {
   phase=going_back
   say "Stopping Scanopsis."
   if ! compose stop scanopsis; then
-    compose config -q || stop_not_loading
+    compose config -q || stop_cannot_load
     stop "Could not stop Scanopsis." \
       "Stop it in deploy/compose with docker compose stop scanopsis, then run: scripts/upgrade.sh rollback"
   fi
@@ -633,6 +643,38 @@ upgrade_main() {
 
 # ---------------------------------------------------------------- rollback
 
+# try_old_version: the Compose files of the new version do not load. If the
+# upgrade stopped before the new version started, the old one still runs:
+# point .env and the clone at it on trial, and keep that only when the old
+# version answers. Otherwise put both back as they were, keep the state file
+# and stop, because the way back has to restore the backup.
+# end_trial: the clone back where try_old_version found it.
+end_trial() {
+  if [ -n "$trial_branch" ]; then
+    git switch -q "$trial_branch"
+  else
+    git switch -q --detach "$trial_ref"
+  fi
+}
+
+try_old_version() {
+  trial_image=$(env_image)
+  trial_ref=$(git rev-parse HEAD)
+  trial_branch=$(git symbolic-ref -q --short HEAD || true)
+  if set_env_image "$s_from_image" && switch_back "$s_from_ref" "$s_from_version" &&
+    is_healthy && [ "$(probe_version)" = "v$s_from_version" ]; then
+    rm -f "$state_file"
+    say "The Compose files of $s_to_version do not load here (the error is above), and $s_from_version answers."
+    old_still_runs
+    exit 0
+  fi
+  if ! set_env_image "$trial_image" || ! end_trial; then
+    stop "Could not put deploy/compose/.env and the clone back on $s_to_version." \
+      "The output above shows why. Set SCANOPSIS_IMAGE=$trial_image in deploy/compose/.env and run git switch release/$s_to_version, then fix the Compose error and run: scripts/upgrade.sh rollback"
+  fi
+  stop_cannot_load
+}
+
 old_still_runs() {
   say "Scanopsis $s_from_version, the version from before the upgrade, still runs, so there is nothing to restore." \
     "deploy/compose/.env and the clone are back on $s_from_version, and the upgrade is forgotten."
@@ -649,14 +691,7 @@ rollback_main() {
     "Build it again in the clone, on release/$s_to_version, with make image IMAGE=$s_to_image, then run this command again."
 
   if ! compose config -q; then
-    put_back
-    if is_healthy && [ "$(probe_version)" = "v$s_from_version" ]; then
-      say "The Compose files of $s_to_version do not load here (the Compose error is above), so $s_to_version never started."
-      old_still_runs
-      return 0
-    fi
-    stop "The Compose files of $s_to_version do not load here (the Compose error is above), so $s_to_version never started." \
-      "deploy/compose/.env and the clone are back on $s_from_version. Start it in deploy/compose with docker compose up -d."
+    try_old_version
   fi
 
   kept=

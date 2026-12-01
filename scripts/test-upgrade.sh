@@ -576,8 +576,17 @@ upgrade 0.6.0
 expect_code 1 "Compose files stop loading before the way back"
 expect_order "Compose files stop loading before the way back: checks the project after stop fails" \
   'compose stop scanopsis \| env=scanopsis:v0\.6\.0' 'compose config -q \| env=scanopsis:v0\.6\.0'
-expect_out "Compose files stop loading before the way back: says so" "The Compose files of 0.6.0 do not load here"
-expect_eq "Compose files stop loading before the way back: .env names the old image" "$(env_image)" "scanopsis:v0.5.0"
+expect_out "Compose files stop loading before the way back: says to fix it and run rollback" \
+  "docker compose cannot load the files of 0.6.0 now"
+expect_out "Compose files stop loading before the way back: points to rollback" "scripts/upgrade.sh rollback"
+if grep -q 'never started' "$out"; then
+  fail "Compose files stop loading before the way back: claims 0.6.0 never started"
+else
+  pass "Compose files stop loading before the way back: no claim that 0.6.0 never started"
+fi
+expect_eq "Compose files stop loading before the way back: .env still names the new image" "$(env_image)" "scanopsis:v0.6.0"
+expect_eq "Compose files stop loading before the way back: clone still on release/0.6.0" "$(branch) $(head_commit)" "release/0.6.0 $v060"
+if [ -e "$clone/deploy/compose/.upgrade-state" ]; then pass "Compose files stop loading before the way back: state file kept"; else fail "Compose files stop loading before the way back: state file removed"; fi
 expect_no_call "Compose files stop loading before the way back: no restore" 'admin restore'
 
 # An interrupt right after .env was rewritten, before the start.
@@ -635,6 +644,23 @@ expect_code 0 "rollback when the new Compose files do not load"
 expect_out "rollback when the new Compose files do not load: says the old version runs" "Scanopsis 0.5.0, the version from before the upgrade, still runs"
 expect_unchanged "rollback when the new Compose files do not load"
 expect_no_call "rollback when the new Compose files do not load: no backup or restore" 'admin (restore|backup)'
+
+# After a successful upgrade the Compose files stop loading: the way back
+# must not forget the backup.
+new_install 0.5.0
+upgrade 0.6.0
+expect_code 0 "rollback when the files stop loading after the upgrade: upgrade"
+: >"$CALLS"
+export STUB_BAD_CONFIG="scanopsis:v0.6.0"
+upgrade rollback
+expect_code 1 "rollback when the files stop loading after the upgrade"
+expect_out "rollback when the files stop loading after the upgrade: says to fix it and run rollback" \
+  "docker compose cannot load the files of 0.6.0 now"
+expect_eq "rollback when the files stop loading after the upgrade: .env still names the new image" "$(env_image)" "scanopsis:v0.6.0"
+expect_eq "rollback when the files stop loading after the upgrade: clone still on release/0.6.0" "$(branch) $(head_commit)" "release/0.6.0 $v060"
+if [ -e "$clone/deploy/compose/.upgrade-state" ]; then pass "rollback when the files stop loading after the upgrade: state file kept"; else fail "rollback when the files stop loading after the upgrade: state file removed"; fi
+expect_no_call "rollback when the files stop loading after the upgrade: Scanopsis untouched" 'docker compose (up|stop|run)'
+expect_eq "rollback when the files stop loading after the upgrade: 0.6.0 still runs" "$(cat "$STUB_DIR/running")" "scanopsis:v0.6.0"
 
 interrupted_upgrade
 export STUB_MISSING_IMAGES="scanopsis:v0.6.0"

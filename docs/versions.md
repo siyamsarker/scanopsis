@@ -138,9 +138,9 @@ The command does the upgrade in these steps:
 3. It shows the changes to the Compose files, with a link to the notes for
    the version you run, and asks `Upgrade to 0.6.0 now?`. If the changes need
    a new setting in `.env`, answer `n`, add it, and run the command again.
-   If you miss one that the new Compose files require, `docker compose up -d`
-   refuses to start; the command then puts `.env` and the clone back, and the
-   old version keeps running.
+   If you miss one that the new Compose files require, the backup in step 5
+   fails, because it already runs with the new Compose files; the command
+   then switches the clone back and the old version keeps running.
 4. It switches the clone to `release/0.6.0` and builds the image
    `scanopsis:v0.6.0`, as [install the newest version](#install-the-newest-version)
    does. Scanopsis keeps running.
