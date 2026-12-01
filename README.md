@@ -237,6 +237,13 @@ first needs its database moved into a folder (the versions guide shows how).
 The [versions guide](docs/versions.md) lists what to check for the version you
 run, and how to roll back.
 
+From 0.6.0 on, a Docker Compose installation upgrades with one command in the
+clone, `./scripts/upgrade.sh 0.6.0`: it checks the installation, backs up the
+database, builds and starts the new version, and goes back to the old one if
+the new one does not start. `./scripts/upgrade.sh rollback` goes back later.
+An installation that runs 0.5.0 starts it once with the command in
+[first upgrade from 0.5.0](docs/versions.md#first-upgrade-from-050).
+
 The branches of older versions (0.1.0, 0.2.0, 0.3.0, 0.4.0, 0.4.1, 0.4.2 and
 0.4.3) stay on GitHub only as a record. They receive no fixes, so do not
 install them.

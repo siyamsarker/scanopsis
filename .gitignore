@@ -17,6 +17,8 @@ coverage/
 /deploy/compose/secrets/
 /deploy/compose/data/
 /deploy/compose/backups/
+# Written by scripts/upgrade.sh: the way back from the last upgrade.
+/deploy/compose/.upgrade-state
 .env
 .env.*
 !.env.example

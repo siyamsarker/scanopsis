@@ -2,7 +2,8 @@
 # Copyright 2026 Siyam Sarker
 # SPDX-License-Identifier: Apache-2.0
 #
-# Exercise check-headers.sh and check-dco.sh and check-commits.sh against a throwaway repository.
+# Exercise check-headers.sh and check-dco.sh and check-commits.sh against a throwaway repository,
+# then upgrade.sh (test-upgrade.sh).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -121,5 +122,8 @@ expect pass "commits: merge commits are skipped" bash "$here/check-commits.sh" "
 expect fail "commits: empty range" bash "$here/check-commits.sh" HEAD HEAD
 expect fail "commits: unknown revision" bash "$here/check-commits.sh" "$base" does-not-exist
 expect fail "commits: empty argument" bash "$here/check-commits.sh" "" HEAD
+
+cd "$here/.."
+bash "$here/test-upgrade.sh" || fails=1
 
 exit "$fails"

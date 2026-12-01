@@ -316,6 +316,56 @@ log has the same sentence; the server log has the full error. See
 | `Scanopsis restarted while the file was being checked. Upload it again.` | Scanopsis restarted while it checked an uploaded file; it keeps uploads in memory, so it forgot this one. | Upload the file again. |
 | The check of an uploaded file, or **Checking the backup…** before a restore, takes long | Scanopsis reads the whole file, one file at a time; the check of an upload goes before a preview. A large backup takes several minutes. | Wait; the page asks for the result by itself. Once the whole file was sent, you can also select **Close and keep checking** or leave the page: the check goes on, and the backup appears in the list when it passes. On the setup screen, reload the page in the same browser tab and enter the setup token to follow the check. Only **Cancel upload** stops it. |
 
+## Upgrade command
+
+`scripts/upgrade.sh` (see [upgrade with one command](versions.md#upgrade-with-one-command))
+stops with a line that starts with `scanopsis upgrade:`, followed by the fix.
+Unless the row says otherwise, it changed nothing. It exits with 1, or with 2
+for wrong arguments.
+
+| Message | Cause | Fix |
+|---|---|---|
+| `Give the version as three numbers, for example 0.6.0.` | No version, or one such as `0.6`, `v0.6.0` or `latest`. | `./scripts/upgrade.sh 0.6.0`. |
+| `Unknown option ...` | An option other than `--yes` or `--help`. | Run `./scripts/upgrade.sh --help`. |
+| `SCANOPSIS_UPGRADE_TIMEOUT must be a number of seconds, got "..."` | The variable is not a whole number. | Give seconds, for example `3600`. |
+| `Run this command in the root folder of your Scanopsis clone, the folder that holds go.mod and deploy/compose.` | It was started in another folder, such as `deploy/compose`. | `cd` to the root folder of the clone and run it again. |
+| `deploy/compose/.env is missing.` | The installation does not run with Docker Compose in `deploy/compose` of this clone. | The command upgrades Compose installations only. Otherwise [upgrade by hand](versions.md#upgrade-by-hand). |
+| `deploy/compose/.env is not writable for you.` | It runs as a user who cannot change `.env`. | Run it as the user who manages the installation. |
+| `deploy/compose/.env has no SCANOPSIS_IMAGE line.` or `SCANOPSIS_IMAGE in deploy/compose/.env is not an image name: ...` | `.env` does not name the image that runs. | Set `SCANOPSIS_IMAGE` to the image that runs now, such as `scanopsis:v0.5.0`. |
+| `Your clone has local changes to files that a version switch replaces: ...` | A file that git tracks, such as `deploy/compose/compose.yaml`, was changed. The switch would refuse or replace it, and the image would be built as a changed version. | Keep a copy and undo the change, as the message shows (`git restore <file>`). Carry a Compose change over into `compose.override.yaml`, which no version replaces. |
+| `docker compose does not work here.` | Docker or its Compose plugin is missing, or this user cannot reach the Docker daemon. | Run it as a user who can run `docker compose` for the installation. |
+| `Scanopsis is not running (its container is ...).` | The container is stopped. | In `deploy/compose`: `docker compose up -d`, then wait until `docker compose ps` shows it `(healthy)`. If the message adds that an upgrade did not finish, run `./scripts/upgrade.sh rollback` instead. |
+| `Scanopsis runs but does not answer its health check.` | It is still starting, or something is wrong. | Wait a minute and try again. Otherwise `docker compose logs scanopsis` shows why; the upgrade starts with a backup of a working installation. |
+| `Could not read the version of the running Scanopsis.` | `docker compose exec scanopsis /scanopsis -version` failed. | Run that command in `deploy/compose` and fix what it prints. |
+| `Scanopsis runs a development build (...), not a published version.` | The image was built from `main` or from a changed clone. | [Upgrade by hand](versions.md#upgrade-by-hand). |
+| `Scanopsis ... runs here. This command upgrades from 0.5.0 or later.` | An older version runs. | [Upgrade by hand](versions.md#upgrade-by-hand) to 0.5.0 first. |
+| `Scanopsis 0.6.0 is already running.` | That version already runs. | Nothing to do. |
+| `Scanopsis ... is older than the running ...` | The command only upgrades. | To undo the last upgrade with the command, run `./scripts/upgrade.sh rollback`. |
+| `deploy/compose/.env already names scanopsis:v0.6.0, but Scanopsis 0.5.0 runs.` | `.env` was changed without a restart. | Set `SCANOPSIS_IMAGE` back to the image that runs now; `docker inspect scanopsis --format '{{.Config.Image}}'` prints it. |
+| `The image in deploy/compose/.env, ..., is not on this host, so there would be no way back.` | The old image was removed, for example by `docker image prune -a`. | Build it again, as step 1 of [roll back to the previous version](versions.md#roll-back-to-the-previous-version) shows, then run the command again. |
+| `An earlier upgrade to ... did not finish (deploy/compose/.upgrade-state).` | An upgrade with the command was interrupted, or left as it was after `n`. | `./scripts/upgrade.sh rollback`, then upgrade again. |
+| `Could not fetch version ... from origin.` | The version does not exist, the host cannot reach GitHub, or `origin` points elsewhere. | Check the version on the [Branches page](https://github.com/siyamsarker/scanopsis/branches), the network, and `git remote -v`. |
+| `Version ... has no upgrade command.` | The version is older than 0.6.0. | [Upgrade by hand](versions.md#upgrade-by-hand). |
+| `Stopped. Nothing was changed.` | You answered no. | Run the command again when you are ready. |
+| `Could not switch the clone to release/....` | git refused the switch; its message is printed above, for example an untracked file that the new version adds. | Move the file aside and run the command again. |
+| `The branch release/... in this clone is not at the tag v....` | The local version branch holds other commits. | `git branch -D release/<version>`, then run the command again. |
+| `The image scanopsis:v... did not build.` | The build failed, for example for lack of disk space or network. The clone is switched back. | Read the build output above, fix the cause, run the command again. |
+| `The backup before the upgrade failed.` | The backup folder is full or not writable, another backup or restore runs (`a backup or restore is already running on this database`), or the database is down. The clone is switched back. | Fix the cause, see [backups and restores](#backups-and-restores), then run the command again. |
+| `Could not write deploy/compose/.upgrade-state.` or `Could not set SCANOPSIS_IMAGE=... in deploy/compose/.env.` | The folder or `.env` cannot be written, or the disk is full. The clone is switched back. | Fix the permissions or free space, then run the command again. |
+| `Scanopsis 0.6.0 did not start: its container is restarting.` (or `exited`, `it did not answer within 15 minutes.`, `it reports ... instead of v0.6.0.`, `docker compose up -d failed.`) | The new version refused to start; the log lines printed with it say why, often a setting in `.env` (see [configuration errors](#configuration-errors)). Or its database changes took longer than the wait. | The command goes back, at once without a terminal or `--yes`, otherwise when you answer yes. Fix the cause, then upgrade again; for long database changes set `SCANOPSIS_UPGRADE_TIMEOUT`, see [upgrade with one command](versions.md#upgrade-with-one-command). |
+| `Scanopsis 0.6.0 is left as it is.` | You answered no to `Go back to 0.5.0 now?`. The new version, its image and `.env` stay. | Look at the log. Go back with `./scripts/upgrade.sh rollback`, or fix the cause and run `docker compose up -d`. |
+| `Could not stop Scanopsis.` | `docker compose stop scanopsis` failed during the way back. | Stop it yourself in `deploy/compose`, then run `./scripts/upgrade.sh rollback`. |
+| `The way back stopped: the backup ... could not be restored.` | The restore failed; its message is printed above. Scanopsis is stopped; `.env` and the clone are still on the new version. | Fix the cause (see [backups and restores](#backups-and-restores)), then run `./scripts/upgrade.sh rollback`. |
+| `Could not set SCANOPSIS_IMAGE=... in deploy/compose/.env.` during the way back | `.env` cannot be written. The data is restored; Scanopsis is stopped. | Fix the permissions, then run `./scripts/upgrade.sh rollback`. |
+| `Could not switch the clone back to ....` | git refused the switch. The data is restored, and `.env` names the old image. | `git switch release/<old version>`, then `docker compose up -d` in `deploy/compose`. |
+| `Scanopsis ... did not start after the way back: ...` | The old version does not start on the restored data. The data, `.env` and the clone are back on the old version. | Read the log lines printed with it, or `docker compose logs scanopsis`, and [open an issue](https://github.com/siyamsarker/scanopsis/issues). |
+| `There is no upgrade to go back from: deploy/compose/.upgrade-state does not exist.` | No upgrade with the command, or its way back already finished. | Go back by hand, see [roll back to the previous version](versions.md#roll-back-to-the-previous-version). |
+| `deploy/compose/.upgrade-state is incomplete or damaged.` | The file was changed by hand. | Go back by hand, then delete the file. |
+| `The image ... is not on this host any more, so there is no way back.` | The old image was removed after the upgrade. | Build it again, as step 1 of [roll back to the previous version](versions.md#roll-back-to-the-previous-version) shows, then run `./scripts/upgrade.sh rollback` again. |
+| `The running Scanopsis reports ..., not ... from the last upgrade (deploy/compose/.upgrade-state).` | The version was changed by hand after the upgrade. | Go back by hand, then delete the file. |
+| `The backup of the current data failed.` | The backup that `rollback` makes first failed, for the reasons of `The backup before the upgrade failed.` | Fix the cause, then run `./scripts/upgrade.sh rollback` again. |
+| A line that starts with `Interrupted` | Ctrl-C, a closed terminal or a stop signal. | Follow the line after it. Once the new version was being started, `./scripts/upgrade.sh rollback` goes back. |
+
 ## Containers and the host
 
 | What you see | Cause | Fix |

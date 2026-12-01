@@ -108,6 +108,117 @@ change it finds missing.
 | 0.2.0 | Yes: the same seven | [From 0.2.0](#from-020) |
 | 0.1.0 | Yes: all the changes since 0.1.0, applied when 0.5.0 starts | [From 0.1.0](#from-010) |
 
+### Upgrade with one command
+
+Use this for an installation that runs 0.5.0 or later with Docker Compose in
+`deploy/compose`, with the bundled database or with
+[an existing PostgreSQL](deployment.md#use-an-existing-postgresql). First read
+[before you upgrade](#before-you-upgrade) for the version you run. Then, as
+the user who manages the installation, run this in the root folder of your
+clone, the folder that holds `go.mod`:
+
+```sh
+./scripts/upgrade.sh 0.6.0
+```
+
+A clone of 0.5.0 has no `scripts/upgrade.sh` yet. Use the
+[first upgrade from 0.5.0](#first-upgrade-from-050) command once instead.
+
+The command does the upgrade in these steps:
+
+1. It checks the installation: the folder is the root of the clone,
+   `deploy/compose/.env` exists, Scanopsis runs and answers its health check,
+   the version you give is newer than the one that runs, the files git tracks
+   have no local changes, and the image named in `.env` is on the host. If
+   something is not right, it stops with the reason and the fix, and changes
+   nothing. The [troubleshooting guide](troubleshooting.md#upgrade-command)
+   lists every message.
+2. It fetches `release/0.6.0` and the tag `v0.6.0`, and hands over to the
+   upgrade command of 0.6.0, so the steps of the new version run.
+3. It shows the changes to the Compose files, with a link to the notes for
+   the version you run, and asks `Upgrade to 0.6.0 now?`. If the changes need
+   a new setting in `.env`, answer `n`, add it, and run the command again.
+4. It switches the clone to `release/0.6.0` and builds the image
+   `scanopsis:v0.6.0`, as [install the newest version](#install-the-newest-version)
+   does. Scanopsis keeps running.
+5. It backs up the database with the new image while the old version still
+   runs. The backup is an ordinary one in `deploy/compose/backups`, listed on
+   the Backups page with the note `before the upgrade to 0.6.0`. If the build
+   or the backup fails, the command switches the clone back and stops; the
+   old version keeps running.
+6. It writes what the way back needs (the old image, the old commit and the
+   backup) to `deploy/compose/.upgrade-state`, sets
+   `SCANOPSIS_IMAGE=scanopsis:v0.6.0` in `.env` and runs
+   `docker compose up -d`.
+7. It waits until the new version answers and prints the
+   `applying migration` and `applied migration` log lines as the database
+   changes. It waits up to 15 minutes, because the changes of some versions
+   take a while on a large database; only a container that stops or keeps
+   restarting ends the wait sooner. To wait longer, set
+   `SCANOPSIS_UPGRADE_TIMEOUT` to a number of seconds before the command, for
+   example `SCANOPSIS_UPGRADE_TIMEOUT=3600 ./scripts/upgrade.sh 0.6.0`.
+8. It checks that the new version reports `v0.6.0`, then prints that it runs,
+   the name of the backup and how to go back.
+
+**Takes:** a few minutes for the build, plus the backup and the database
+changes. The old image stays on the host as the way back. `.env`, the secrets,
+the data and the files git does not track, such as `compose.override.yaml`,
+stay as they are.
+
+If the new version does not start or reports another version, the command
+prints the reason and the last lines of the log, and asks
+`Go back to 0.5.0 now? [Y/n]`. Yes, also just Enter, goes back: it stops
+Scanopsis, restores the backup of step 5 at the database schema of the old
+version (with `admin restore --at-backup-schema`, see
+[operations](operations.md#back-up-and-go-back-from-the-command-line)), sets
+the old image in `.env`, switches the clone back, starts the old version and
+checks that it answers. Changes made in the moment between the backup and
+the switch are not in the backup. `n` leaves the new version as it is, so that
+you can look at it; go back later with `./scripts/upgrade.sh rollback`.
+
+Without anyone to answer, the command asks nothing and goes back at once when
+the new version does not start. That is the case with `--yes`, and whenever no
+terminal is attached, for example in a cron job:
+
+```sh
+./scripts/upgrade.sh --yes 0.6.0
+```
+
+The command exits with 0 when the new version runs, with 1 when it stopped or
+went back, and with 2 when the arguments are wrong.
+
+#### Go back after an upgrade
+
+```sh
+./scripts/upgrade.sh rollback
+```
+
+This goes back to the version that ran before the last upgrade with the
+command. If the new version runs, it first backs up the current data with the
+note `before going back to 0.5.0`, so the scans since the upgrade are kept in
+a file. Then it names the time of the backup it goes back to, asks, and goes
+back as described above. Use it also when an upgrade was interrupted, for
+example by a closed terminal: it finishes the way back. A rollback is a way
+out of an emergency, see
+[roll back to the previous version](#roll-back-to-the-previous-version).
+
+### First upgrade from 0.5.0
+
+0.5.0 has no upgrade command. Run this once, in the root folder of the clone;
+it takes the command from 0.6.0 and runs it, with the steps above:
+
+```sh
+git fetch --depth 1 origin tag v0.6.0 && git show v0.6.0:scripts/upgrade.sh > /tmp/scanopsis-upgrade.sh && sh /tmp/scanopsis-upgrade.sh 0.6.0
+```
+
+From then on, the clone has `scripts/upgrade.sh`.
+
+### Upgrade by hand
+
+Use these steps when Scanopsis runs with `docker run` or Podman (see
+[run without Compose](deployment.md#run-without-compose)), or runs a version
+before 0.5.0. They also explain what the upgrade command does.
+
 1. Read [before you upgrade](#before-you-upgrade) for the version you run.
 
 2. Back up the database and the secret key, as the
@@ -519,6 +630,11 @@ way (every migration since 0.1.0 runs), and also:
 emergency, not a place to stay: please
 [open an issue](https://github.com/siyamsarker/scanopsis/issues) that says
 what went wrong, and upgrade again once it is fixed.
+
+After an upgrade with the [upgrade command](#upgrade-with-one-command), go
+back with `./scripts/upgrade.sh rollback` instead, see
+[go back after an upgrade](#go-back-after-an-upgrade). The steps below are the
+way back by hand.
 
 If the upgrade changed the database ([before you upgrade](#before-you-upgrade)
 says so), you need the backup from before the upgrade, because the old
