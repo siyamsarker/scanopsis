@@ -660,14 +660,14 @@ Two commands do what the Backups page does, for scripts and for going back to
 an older version when the web interface is not running.
 
 ```sh
-docker compose exec scanopsis /scanopsis admin backup --note "before upgrade"
+docker compose exec scanopsis /scanopsis admin backup --note "before the upgrade to 0.6.0"
 ```
 
 It writes a backup like **Back up now** and prints one line, with the name of
 the file in the backup folder:
 
 ```text
-Backup written: scanopsis-backup-20261201T044810Z-manual-m52n8j.tar.gz
+Backup written: scanopsis-backup-20261201T045650Z-manual-5nncrf.tar.gz
 ```
 
 The note is optional and is shown on the Backups page. The audit log records
@@ -675,23 +675,25 @@ the backup as **Backup created** with the actor `cli`.
 
 ```sh
 docker compose stop scanopsis
-docker compose run --rm --no-deps scanopsis /scanopsis admin restore --at-backup-schema scanopsis-backup-20261201T044810Z-manual-m52n8j.tar.gz
+docker compose run --rm --no-deps scanopsis admin restore --at-backup-schema scanopsis-backup-20261201T045650Z-manual-5nncrf.tar.gz
 ```
 
 This replaces all data with the backup and leaves the database at the schema
 of the version that made it, so that version can run on it again. It prints:
 
 ```text
-Restored scanopsis-backup-20261201T044810Z-manual-m52n8j.tar.gz (database schema 17).
+Restored scanopsis-backup-20261201T045650Z-manual-5nncrf.tar.gz (database schema 17).
 ```
 
-Use it only to go back to an older version. Scanopsis must be stopped first; if
-it is not, the command changes nothing and prints
+Use it only to go back to an older version. Scanopsis must be stopped first,
+and the command runs in a one-off container, so it is `run` here and not
+`exec`; if Scanopsis is not stopped, the command changes nothing and prints
 `scanopsis admin: Scanopsis is still running on this database. Stop it with docker compose stop scanopsis, then try again.`
 Give the name of a file in the backup folder, not a path. A normal restore
 stays on the Backups page, and `restore` without `--at-backup-schema` is
-refused. Both commands exit with status 1 and one line starting with
-`scanopsis admin:` when they fail.
+refused. `backup` is refused while another backup or restore runs. Both
+commands print one line starting with `scanopsis admin:` and exit with status 1
+when they fail.
 
 ### Export the original report of a scan
 

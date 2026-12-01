@@ -21,10 +21,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/siyamsarker/scanopsis/internal/auth"
+	"github.com/siyamsarker/scanopsis/internal/backup"
 	"github.com/siyamsarker/scanopsis/internal/store"
 	"github.com/siyamsarker/scanopsis/internal/store/storetest"
 )
@@ -670,12 +672,12 @@ func TestIntegrationAdminRestoreRefusedWhileServerRuns(t *testing.T) {
 func TestIntegrationAdminBackupFailures(t *testing.T) {
 	e := newAdminEnv(t)
 	dir := e.backupEnv(t)
-	_, out, errs := e.run("restore", "--at-backup-schema", "scanopsis-backup-20261201T000000Z-manual-abc123.tar.gz")
-	if out != "" || !strings.HasPrefix(errs, "scanopsis admin: ") || strings.Count(errs, "\n") != 1 {
+	code, out, errs := e.run("restore", "--at-backup-schema", "scanopsis-backup-20261201T000000Z-manual-abc123.tar.gz")
+	if code != 1 || out != "" || !strings.HasPrefix(errs, "scanopsis admin: ") || strings.Count(errs, "\n") != 1 {
 		t.Errorf("missing file: %q %q", out, errs)
 	}
 	e.env["SCANOPSIS_BACKUP_DIR"] = filepath.Join(dir, "missing")
-	code, out, errs := e.run("backup")
+	code, out, errs = e.run("backup")
 	if code != 1 || out != "" || !strings.HasPrefix(errs, "scanopsis admin: ") {
 		t.Errorf("missing folder: %d %q %q", code, out, errs)
 	}
@@ -685,5 +687,32 @@ func TestIntegrationAdminBackupFailures(t *testing.T) {
 	code, _, errs = e.run("backup")
 	if code != 1 || !strings.Contains(errs, "SCANOPSIS_SECRET_KEY") {
 		t.Errorf("no key: %d %q", code, errs)
+	}
+}
+
+func TestIntegrationAdminBackupRefusedWhileAnotherRuns(t *testing.T) {
+	e := newAdminEnv(t)
+	dir := e.backupEnv(t)
+	ctx := context.Background()
+	conn, err := pgx.ConnectConfig(ctx, e.pool.Config().ConnConfig.Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", backup.AdvisoryLockKey); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := e.run("backup")
+	const want = "scanopsis admin: a backup or restore is already running on this database; try again when it has finished\n"
+	if code != 1 || out != "" || errs != want {
+		t.Fatalf("code %d stdout %q stderr %q", code, out, errs)
+	}
+	if files, _ := os.ReadDir(dir); len(files) != 0 {
+		t.Errorf("files left in the folder: %v", files)
+	}
+	_ = conn.Close(ctx)
+	// Once the other job is done the backup runs.
+	if code, out, errs = e.run("backup"); code != 0 {
+		t.Errorf("after the lock was released: %d %q %q", code, out, errs)
 	}
 }

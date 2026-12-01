@@ -35,7 +35,8 @@ const adminUsage = `Usage: scanopsis admin <command>
 
 Administration commands that run on the server, against the database. They
 read only SCANOPSIS_DATABASE_URL (or SCANOPSIS_DATABASE_URL_FILE) from the
-environment, and backup and restore also the secret key and backup folder, and the server must have been started once so the schema exists.
+environment. The backup and restore commands also read the secret key and the
+backup folder. The server must have been started once so the schema exists.
 
 Commands:
   create-user [--role viewer|admin] [--name <name>] [--email <address>] <username>
@@ -88,10 +89,12 @@ Commands:
       Replace all data with a backup from the backup folder and leave the
       database at the schema version of the backup, so the version that made
       it can run again. It is for going back to an older version; a normal
-      restore is on the Backups page. Scanopsis must be stopped first:
-      docker compose stop scanopsis. The file name is a name in the backup
-      folder, not a path. It prints "Restored <file name> (database schema
-      <n>)."
+      restore is on the Backups page. Scanopsis must be stopped first, so
+      run it in a one-off container of the new image:
+      docker compose stop scanopsis
+      docker compose run --rm --no-deps scanopsis admin restore --at-backup-schema <file name>
+      The file name is a name in the backup folder, not a path. It prints
+      "Restored <file name> (database schema <n>)."
 
 --force (disable-user and delete-user only) makes the change even for the
 last enabled administrator or the last one who can sign in, for example to
@@ -788,6 +791,24 @@ func backupFuncs(pool *pgxpool.Pool, cfg config.BackupConfig) (
 		dir, fingerprint, signingKey, err := open()
 		if err != nil {
 			return backup.Info{}, err
+		}
+		// Like the server's jobs, hold the backup lock on a connection of
+		// its own for the length of the dump.
+		conn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig.Copy())
+		if err != nil {
+			return backup.Info{}, fmt.Errorf("connect to the database: %w", err)
+		}
+		defer func() {
+			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_ = conn.Close(cctx)
+		}()
+		var ok bool
+		if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", backup.AdvisoryLockKey).Scan(&ok); err != nil {
+			return backup.Info{}, fmt.Errorf("take the backup lock: %w", err)
+		}
+		if !ok {
+			return backup.Info{}, errors.New("a backup or restore is already running on this database; try again when it has finished")
 		}
 		return newDumper(pool, dir, fingerprint, signingKey).DumpWithNote(ctx, backup.KindManual, actorCLI, note, nil)
 	}

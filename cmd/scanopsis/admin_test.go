@@ -91,6 +91,7 @@ func TestAdminUsageErrors(t *testing.T) {
 		"restore two files":       {"restore", "--at-backup-schema", "a", "b"},
 		"restore path":            {"restore", "--at-backup-schema", "backups/a.scanopsis"},
 		"restore absolute path":   {"restore", "--at-backup-schema", "/var/lib/scanopsis/backups/a.scanopsis"},
+		"restore backslash name":  {"restore", "--at-backup-schema", `a\b.tar.gz`},
 		"restore dot dot":         {"restore", "--at-backup-schema", ".."},
 	}
 	for name, args := range cases {

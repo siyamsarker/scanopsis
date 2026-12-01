@@ -362,3 +362,41 @@ func TestSeeds(t *testing.T) {
 		}
 	}
 }
+
+func TestBackup(t *testing.T) {
+	cases := []struct {
+		name    string
+		env     map[string]string
+		files   map[string]string
+		dir     string
+		wantErr string
+	}{
+		{name: "key and default folder", env: map[string]string{"SCANOPSIS_SECRET_KEY": testKey}, dir: "/var/lib/scanopsis/backups"},
+		{name: "key from a file", env: map[string]string{"SCANOPSIS_SECRET_KEY_FILE": "/run/secrets/secret_key"},
+			files: map[string]string{"/run/secrets/secret_key": testKey + "\n"}, dir: "/var/lib/scanopsis/backups"},
+		{name: "own folder", env: map[string]string{"SCANOPSIS_SECRET_KEY": testKey, "SCANOPSIS_BACKUP_DIR": "/data/b"}, dir: "/data/b"},
+		{name: "relative folder", env: map[string]string{"SCANOPSIS_SECRET_KEY": testKey, "SCANOPSIS_BACKUP_DIR": "backups"}, wantErr: "BACKUP_DIR"},
+		{name: "no key", env: map[string]string{}, wantErr: "SCANOPSIS_SECRET_KEY"},
+		{name: "bad key", env: map[string]string{"SCANOPSIS_SECRET_KEY": "abc"}, wantErr: "SCANOPSIS_SECRET_KEY"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			readFile := func(p string) ([]byte, error) {
+				if v, ok := c.files[p]; ok {
+					return []byte(v), nil
+				}
+				return nil, fs.ErrNotExist
+			}
+			got, err := Backup(func(k string) string { return c.env[k] }, readFile)
+			if c.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+					t.Fatalf("error %v, want one naming %s", err, c.wantErr)
+				}
+				return
+			}
+			if err != nil || got.BackupDir != c.dir || len(got.SecretKey) != 32 {
+				t.Fatalf("got %+v, %v; want folder %s and a 32-byte key", got, err, c.dir)
+			}
+		})
+	}
+}
