@@ -15,6 +15,9 @@ trap 'rm -rf "$tmp"' EXIT
 # Run the script with dash where it exists, so that bash-only syntax fails.
 shell=$(command -v dash || command -v sh)
 real_git=$(command -v git)
+real_mktemp=$(command -v mktemp)
+real_rm=$(command -v rm)
+real_sleep=$(command -v sleep)
 
 # Keep the user's git configuration out of the throwaway repositories.
 export GIT_CONFIG_NOSYSTEM=1
@@ -70,15 +73,41 @@ cat >"$bin/make" <<'EOF'
 exit "${STUB_MAKE_EXIT:-0}"
 EOF
 
+# sleep waits only when a case asks for it (STUB_SLEEP seconds).
 cat >"$bin/sleep" <<'EOF'
 #!/bin/sh
-exit 0
+[ -z "${STUB_SLEEP:-}" ] || exec "$REAL_SLEEP" "$STUB_SLEEP"
+EOF
+
+# mktemp is recorded, so that the moment just before .env is rewritten (the
+# script makes its scanopsis-env temporary file then) shows in the log.
+cat >"$bin/mktemp" <<'EOF'
+#!/bin/sh
+"$STUB_BIN/record" mktemp "$@"
+exec "$REAL_MKTEMP" "$@"
+EOF
+
+# rm can send the script a TERM signal (once) when it removes the file named
+# in STUB_KILL_AT_RM, to interrupt it at that exact point.
+cat >"$bin/rm" <<'EOF'
+#!/bin/sh
+if [ -n "${STUB_KILL_AT_RM:-}" ] && [ ! -e "$STUB_DIR/killed" ]; then
+  case "$*" in *"$STUB_KILL_AT_RM"*)
+    : >"$STUB_DIR/killed"
+    kill -TERM "$PPID"
+    ;;
+  esac
+fi
+exec "$REAL_RM" "$@"
 EOF
 
 # docker plays a Compose installation. $STUB_DIR/running holds the image of
 # the running container (empty: stopped). An image listed in STUB_BROKEN
 # keeps restarting; one listed in STUB_SICK runs but does not answer its
-# health check.
+# health check; the one in STUB_WRONG reports version v0.5.9. While .env
+# names the image in STUB_BAD_CONFIG, the project does not load and every
+# compose command but version fails (with STUB_BAD_AFTER_UP, only after a
+# first up -d succeeded).
 cat >"$bin/docker" <<'EOF'
 #!/bin/sh
 "$STUB_BIN/record" docker "$@"
@@ -101,6 +130,11 @@ fi
 shift
 sub=$1
 shift
+if [ "$sub" != version ] && [ -n "${STUB_BAD_CONFIG:-}" ] && [ "$env_image" = "$STUB_BAD_CONFIG" ] &&
+  { [ -z "${STUB_BAD_AFTER_UP:-}" ] || [ -e "$STUB_DIR/upped" ]; }; then
+  echo 'error while interpolating services.scanopsis.environment.SCANOPSIS_NEW_SETTING: required variable SCANOPSIS_NEW_SETTING is missing a value' >&2
+  exit 1
+fi
 case $sub in
 version) echo "Docker Compose version v5.7.1" ;;
 ps)
@@ -115,6 +149,8 @@ exec)
   -version)
     if [ -n "${STUB_VERSION_LINE:-}" ]; then
       echo "$STUB_VERSION_LINE"
+    elif [ "$running" = "${STUB_WRONG:-}" ]; then
+      echo "scanopsis v0.5.9 (commit 3cf6852, go1.27.4)"
     else
       echo "scanopsis ${running##*:} (commit 3cf6852, go1.27.4)"
     fi
@@ -144,7 +180,10 @@ run)
     ;;
   esac
   ;;
-up) echo "${SCANOPSIS_IMAGE:-$env_image}" >"$STUB_DIR/running" ;;
+up)
+  echo "${SCANOPSIS_IMAGE:-$env_image}" >"$STUB_DIR/running"
+  : >"$STUB_DIR/upped"
+  ;;
 stop) : >"$STUB_DIR/running" ;;
 logs)
   if [ -n "$running" ]; then
@@ -212,10 +251,13 @@ new_install() {
   "$real_git" clone -q --depth 1 --branch "release/$1" "file://$remote" "$clone"
   printf 'SCANOPSIS_IMAGE=scanopsis:v%s\nSCANOPSIS_PUBLIC_URL=https://scanopsis.example.com\n' "$1" >"$clone/deploy/compose/.env"
   echo "scanopsis:v$1" >"$dir/stub/running"
+  mkdir -p "$dir/tmp"
   export STUB_CLONE=$clone STUB_DIR=$dir/stub STUB_BIN=$bin REAL_GIT=$real_git CALLS=$dir/calls.log
+  export REAL_MKTEMP=$real_mktemp REAL_RM=$real_rm REAL_SLEEP=$real_sleep TMPDIR=$dir/tmp
   : >"$CALLS"
   out=$dir/out.txt
-  unset STUB_BROKEN STUB_SICK STUB_BACKUP_FAIL STUB_VERSION_LINE STUB_MAKE_EXIT STUB_MISSING_IMAGES SCANOPSIS_UPGRADE_REMOTE
+  unset STUB_BROKEN STUB_SICK STUB_WRONG STUB_BAD_CONFIG STUB_BAD_AFTER_UP STUB_KILL_AT_RM STUB_SLEEP TIMEOUT
+  unset STUB_BACKUP_FAIL STUB_VERSION_LINE STUB_MAKE_EXIT STUB_MISSING_IMAGES SCANOPSIS_UPGRADE_REMOTE
 }
 
 # upgrade [args...]: run the script in the clone root without a terminal on
@@ -306,6 +348,15 @@ new_install 0.5.0
 upgrade --force 0.6.0
 expect_code 2 "unknown option"
 
+for value in 0900 0 1x 12345678; do
+  new_install 0.5.0
+  TIMEOUT=$value
+  upgrade 0.6.0
+  expect_code 2 "timeout \"$value\""
+  expect_out "timeout \"$value\": says what it takes" "SCANOPSIS_UPGRADE_TIMEOUT must be"
+  expect_no_call "timeout \"$value\": touches nothing" '^(git|docker|make) '
+done
+
 # --------------------------------------------------------------- checks
 
 new_install 0.5.0
@@ -386,7 +437,10 @@ expect_call "upgrade: fetches the branch and the tag" 'git fetch --depth 1 origi
 expect_call "upgrade: builds the image" '^make image IMAGE=scanopsis:v0\.6\.0 '
 expect_call "upgrade: backs up with the new image while the old one is set" \
   'admin backup --note before the upgrade to 0\.6\.0 \| env=scanopsis:v0\.5\.0 state=no image=scanopsis:v0\.6\.0$'
-expect_call "upgrade: state is written before .env changes" 'docker compose up -d \| env=scanopsis:v0\.6\.0 state=yes'
+expect_order "upgrade: the state file exists before .env changes" \
+  'admin backup .* \| env=scanopsis:v0\.5\.0 state=no' \
+  '^mktemp .*/scanopsis-env\.XXXXXX \| env=scanopsis:v0\.5\.0 state=yes' \
+  'docker compose up -d \| env=scanopsis:v0\.6\.0 state=yes'
 expect_order "upgrade: steps in order" '^git fetch' '^git switch -q release/0\.6\.0' '^make image' 'admin backup' 'compose up -d' 'healthcheck' '-version'
 expect_out "upgrade: shows the Compose changes" "+    restart: unless-stopped"
 expect_out "upgrade: links the notes" "docs/versions.md#from-050"
@@ -481,6 +535,129 @@ expect_code 1 "unfinished upgrade"
 expect_out "unfinished upgrade: points to rollback" "An earlier upgrade to 0.6.0 did not finish"
 expect_no_call "unfinished upgrade: no fetch" 'git fetch'
 
+new_install 0.5.0
+export STUB_SICK="scanopsis:v0.6.0" STUB_SLEEP=1
+TIMEOUT=1
+upgrade 0.6.0
+expect_code 1 "wait times out"
+expect_out "wait times out: says so" "Scanopsis 0.6.0 did not start: it did not answer within 1 second."
+expect_order "wait times out: goes back" 'compose up -d \| env=scanopsis:v0\.6\.0' 'compose stop scanopsis' \
+  'admin restore' '^git switch -q release/0\.5\.0 \| env=scanopsis:v0\.5\.0' 'compose up -d \| env=scanopsis:v0\.5\.0'
+expect_eq "wait times out: .env names the old image" "$(env_image)" "scanopsis:v0.5.0"
+
+new_install 0.5.0
+export STUB_WRONG="scanopsis:v0.6.0"
+upgrade 0.6.0
+expect_code 1 "wrong version"
+expect_out "wrong version: says so" "Scanopsis 0.6.0 did not start: it reports v0.5.9 instead of v0.6.0."
+expect_order "wrong version: goes back" 'compose up -d \| env=scanopsis:v0\.6\.0' 'compose stop scanopsis' \
+  'admin restore' '^git switch -q release/0\.5\.0 \| env=scanopsis:v0\.5\.0' 'compose up -d \| env=scanopsis:v0\.5\.0'
+expect_eq "wrong version: clone back on release/0.5.0" "$(branch) $(head_commit)" "release/0.5.0 $v050"
+
+new_install 0.5.0
+export STUB_BAD_CONFIG="scanopsis:v0.6.0"
+upgrade 0.6.0
+expect_code 1 "new Compose files do not load"
+expect_out "new Compose files do not load: shows the Compose error" "required variable SCANOPSIS_NEW_SETTING is missing a value"
+expect_out "new Compose files do not load: says so" "The Compose files of 0.6.0 do not load here"
+expect_order "new Compose files do not load: checks the project after up fails" \
+  'compose up -d \| env=scanopsis:v0\.6\.0' 'compose config -q \| env=scanopsis:v0\.6\.0'
+expect_eq "new Compose files do not load: .env names the old image" "$(env_image)" "scanopsis:v0.5.0"
+expect_eq "new Compose files do not load: clone back on release/0.5.0" "$(branch) $(head_commit)" "release/0.5.0 $v050"
+if [ -e "$clone/deploy/compose/.upgrade-state" ]; then fail "new Compose files do not load: state file kept"; else pass "new Compose files do not load: state file removed"; fi
+expect_no_call "new Compose files do not load: no restore" 'admin restore'
+expect_eq "new Compose files do not load: the old version still runs" "$(cat "$STUB_DIR/running")" "scanopsis:v0.5.0"
+
+new_install 0.5.0
+# The wait cannot see the container either, so it waits until the time limit.
+export STUB_BROKEN="scanopsis:v0.6.0" STUB_BAD_CONFIG="scanopsis:v0.6.0" STUB_BAD_AFTER_UP=1 STUB_SLEEP=1
+TIMEOUT=1
+upgrade 0.6.0
+expect_code 1 "Compose files stop loading before the way back"
+expect_order "Compose files stop loading before the way back: checks the project after stop fails" \
+  'compose stop scanopsis \| env=scanopsis:v0\.6\.0' 'compose config -q \| env=scanopsis:v0\.6\.0'
+expect_out "Compose files stop loading before the way back: says so" "The Compose files of 0.6.0 do not load here"
+expect_eq "Compose files stop loading before the way back: .env names the old image" "$(env_image)" "scanopsis:v0.5.0"
+expect_no_call "Compose files stop loading before the way back: no restore" 'admin restore'
+
+# An interrupt right after .env was rewritten, before the start.
+new_install 0.5.0
+export STUB_KILL_AT_RM=scanopsis-env.
+upgrade 0.6.0
+expect_code 1 "interrupted after .env changed"
+expect_out "interrupted after .env changed: says nothing was changed" "Interrupted. Nothing was changed"
+expect_unchanged "interrupted after .env changed"
+
+# An interrupt right after the clone was switched back on the way back.
+new_install 0.5.0
+export STUB_BROKEN="scanopsis:v0.6.0" STUB_KILL_AT_RM=.upgrade-state
+upgrade 0.6.0
+expect_code 1 "interrupted after the way back switched the clone"
+expect_out "interrupted after the way back switched the clone: says how to start" "Start it in deploy/compose with docker compose up -d."
+if grep -q 'upgrade.sh rollback' "$out"; then
+  fail "interrupted after the way back switched the clone: points to rollback"
+else
+  pass "interrupted after the way back switched the clone: does not point to rollback"
+fi
+if [ -e "$clone/deploy/compose/.upgrade-state" ]; then fail "interrupted after the way back switched the clone: state file kept"; else pass "interrupted after the way back switched the clone: state file removed"; fi
+
+# --------------------------------------------------- rollback edge cases
+
+# interrupted_upgrade: the clone and .env on 0.6.0 and a state file, while
+# 0.5.0 still runs (an upgrade stopped before docker compose up -d).
+interrupted_upgrade() {
+  new_install 0.5.0
+  "$real_git" -C "$clone" fetch -q --depth 1 origin release/0.6.0:release/0.6.0 tag v0.6.0
+  "$real_git" -C "$clone" switch -q release/0.6.0
+  printf 'SCANOPSIS_IMAGE=scanopsis:v0.6.0\nSCANOPSIS_PUBLIC_URL=https://scanopsis.example.com\n' >"$clone/deploy/compose/.env"
+  cat >"$clone/deploy/compose/.upgrade-state" <<EOF
+FROM_VERSION=0.5.0
+FROM_IMAGE=scanopsis:v0.5.0
+FROM_REF=$v050
+TO_VERSION=0.6.0
+TO_IMAGE=scanopsis:v0.6.0
+BACKUP=scanopsis-backup-20261201T045651Z-manual-abcde1.tar.gz
+STARTED_AT=2026-12-01T04:56:40Z
+EOF
+}
+
+interrupted_upgrade
+upgrade rollback
+expect_code 0 "rollback while the old version still runs"
+expect_out "rollback while the old version still runs: says so" "Scanopsis 0.5.0, the version from before the upgrade, still runs"
+expect_unchanged "rollback while the old version still runs"
+expect_no_call "rollback while the old version still runs: no backup or restore" 'admin (restore|backup)'
+
+interrupted_upgrade
+export STUB_BAD_CONFIG="scanopsis:v0.6.0"
+upgrade rollback
+expect_code 0 "rollback when the new Compose files do not load"
+expect_out "rollback when the new Compose files do not load: says the old version runs" "Scanopsis 0.5.0, the version from before the upgrade, still runs"
+expect_unchanged "rollback when the new Compose files do not load"
+expect_no_call "rollback when the new Compose files do not load: no backup or restore" 'admin (restore|backup)'
+
+interrupted_upgrade
+export STUB_MISSING_IMAGES="scanopsis:v0.6.0"
+upgrade rollback
+expect_code 1 "rollback without the new image"
+expect_out "rollback without the new image: says so" "The image scanopsis:v0.6.0 is not on this host any more"
+expect_no_call "rollback without the new image: Scanopsis untouched" 'docker compose (up|stop|run)'
+
+# ------------------------------------------- the bootstrap from 0.5.0
+
+# As the guide gives it: the script of 0.6.0 from a temporary file.
+new_install 0.5.0
+"$real_git" -C "$clone" fetch -q --depth 1 origin tag v0.6.0
+boot=$("$real_mktemp")
+"$real_git" -C "$clone" show v0.6.0:scripts/upgrade.sh >"$boot"
+code=0
+(cd "$clone" && PATH="$bin:$PATH" SCANOPSIS_UPGRADE_TIMEOUT=30 "$shell" "$boot" 0.6.0 </dev/null >"$out" 2>&1) || code=$?
+expect_code 0 "bootstrap"
+if grep -q 'Handing over' "$out"; then fail "bootstrap: handed over a second time"; else pass "bootstrap: no second hand-over"; fi
+expect_eq "bootstrap: .env names the new image" "$(env_image)" "scanopsis:v0.6.0"
+if [ -e "$boot" ]; then pass "bootstrap: its file is left alone"; else fail "bootstrap: its file was removed"; fi
+"$real_rm" -f "$boot"
+
 # --------------------------------------------------------------- hand-over
 
 new_install 0.6.0
@@ -490,5 +667,6 @@ expect_call "hand-over: reads the target's script" 'git show v0\.7\.0:scripts/up
 expect_call "hand-over: the target's script runs with --handover" '^target script: --handover 0\.7\.0$'
 expect_eq "hand-over: one fetch" "$(grep -c '^git fetch' "$CALLS")" "1"
 expect_eq "hand-over: .env names the new image" "$(env_image)" "scanopsis:v0.7.0"
+if [ -z "$(ls -A "$TMPDIR")" ]; then pass "hand-over: no temporary file left"; else fail "hand-over: left $(ls -A "$TMPDIR")"; fi
 
 exit "$fails"

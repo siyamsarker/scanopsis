@@ -89,7 +89,7 @@ duration() {
   if [ "$1" -ge 120 ] && [ $(($1 % 60)) -eq 0 ]; then
     printf '%s minutes' $(($1 / 60))
   else
-    printf '%s seconds' "$1"
+    if [ "$1" -eq 1 ]; then printf '1 second'; else printf '%s seconds' "$1"; fi
   fi
 }
 
@@ -205,6 +205,26 @@ switch_back() {
   else
     git switch -q --detach "$1"
   fi
+}
+
+# put_back: the old version was never stopped. Put .env and the clone back
+# on it and forget the upgrade.
+put_back() {
+  if ! set_env_image "$s_from_image" || ! switch_back "$s_from_ref" "$s_from_version"; then
+    stop "Could not put deploy/compose/.env and the clone back on $s_from_version." \
+      "The output above shows why. Set SCANOPSIS_IMAGE=$s_from_image in deploy/compose/.env and run git switch release/$s_from_version, then delete $state_rel."
+  fi
+  rm -f "$state_file"
+}
+
+# stop_not_loading: the Compose files of the new version do not load here.
+# docker compose printed why just before.
+stop_not_loading() {
+  put_back
+  phase=
+  stop "The Compose files of $s_to_version do not load here (the Compose error is above), so $s_to_version never started and $s_from_version was not stopped." \
+    "Nothing was changed: deploy/compose/.env and the clone are back on $s_from_version." \
+    "Add the setting the error names to deploy/compose/.env, or compare deploy/compose with the new version (git diff HEAD v$s_to_version -- deploy/compose), then run this command again."
 }
 
 # ----------------------------------------------------------------- Docker
@@ -349,7 +369,10 @@ on_interrupt() {
   printf '\n' >&2
   case $phase in
   switched | state)
-    [ "$phase" = state ] && rm -f "$state_file"
+    if [ "$phase" = state ]; then
+      [ "$(env_image)" = "$s_from_image" ] || set_env_image "$s_from_image" || true
+      rm -f "$state_file"
+    fi
     if switch_back "$s_from_ref" "$s_from_version"; then
       stop "Interrupted. Nothing was changed: the clone is back on $s_from_version and Scanopsis $s_from_version still runs."
     fi
@@ -365,6 +388,7 @@ on_interrupt() {
       "To finish it, run: scripts/upgrade.sh rollback"
     ;;
   back)
+    rm -f "$state_file"
     stop "Interrupted while Scanopsis $s_from_version starts after the way back." \
       "The data, deploy/compose/.env and the clone are back on $s_from_version. Start it in deploy/compose with docker compose up -d."
     ;;
@@ -379,8 +403,11 @@ on_interrupt() {
 go_back() {
   phase=going_back
   say "Stopping Scanopsis."
-  compose stop scanopsis || stop "Could not stop Scanopsis." \
-    "Stop it in deploy/compose with docker compose stop scanopsis, then run: scripts/upgrade.sh rollback"
+  if ! compose stop scanopsis; then
+    compose config -q || stop_not_loading
+    stop "Could not stop Scanopsis." \
+      "Stop it in deploy/compose with docker compose stop scanopsis, then run: scripts/upgrade.sh rollback"
+  fi
   say "Restoring $s_backup at the database schema of $s_from_version."
   if ! restore_out=$(admin_run "$s_to_image" restore --at-backup-schema "$s_backup") ||
     ! printf '%s\n' "$restore_out" | grep -q '^Restored '; then
@@ -395,8 +422,8 @@ go_back() {
   switch_back "$s_from_ref" "$s_from_version" || stop "Could not switch the clone back to $s_from_version." \
     "The data is restored and deploy/compose/.env names $s_from_image. The output above shows why the switch failed." \
     "Switch it with git switch release/$s_from_version, then start Scanopsis in deploy/compose with docker compose up -d."
-  rm -f "$state_file"
   phase=back
+  rm -f "$state_file"
   say "Starting Scanopsis $s_from_version."
   since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   wait_problem=
@@ -589,7 +616,10 @@ upgrade_main() {
 
   say "Starting Scanopsis $target."
   since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  compose up -d || fail_upgrade "docker compose up -d failed."
+  if ! compose up -d; then
+    compose config -q || stop_not_loading
+    fail_upgrade "docker compose up -d failed."
+  fi
   wait_ready "$target" || fail_upgrade "$wait_problem"
   check_version "$target" || fail_upgrade "$wait_problem"
   phase=
@@ -603,6 +633,11 @@ upgrade_main() {
 
 # ---------------------------------------------------------------- rollback
 
+old_still_runs() {
+  say "Scanopsis $s_from_version, the version from before the upgrade, still runs, so there is nothing to restore." \
+    "deploy/compose/.env and the clone are back on $s_from_version, and the upgrade is forgotten."
+}
+
 rollback_main() {
   check_installation
   [ -f "$state_file" ] || stop "There is no upgrade to go back from: $state_rel does not exist." \
@@ -610,10 +645,28 @@ rollback_main() {
   read_state
   docker image inspect "$s_from_image" >/dev/null 2>&1 || stop "The image $s_from_image is not on this host any more, so there is no way back." \
     "Build it again as docs/versions.md describes under \"Roll back to the previous version\", then run this command again."
+  docker image inspect "$s_to_image" >/dev/null 2>&1 || stop "The image $s_to_image is not on this host any more; the way back restores the backup with it." \
+    "Build it again in the clone, on release/$s_to_version, with make image IMAGE=$s_to_image, then run this command again."
+
+  if ! compose config -q; then
+    put_back
+    if is_healthy && [ "$(probe_version)" = "v$s_from_version" ]; then
+      say "The Compose files of $s_to_version do not load here (the Compose error is above), so $s_to_version never started."
+      old_still_runs
+      return 0
+    fi
+    stop "The Compose files of $s_to_version do not load here (the Compose error is above), so $s_to_version never started." \
+      "deploy/compose/.env and the clone are back on $s_from_version. Start it in deploy/compose with docker compose up -d."
+  fi
 
   kept=
   if is_healthy; then
     tag=$(probe_version)
+    if [ "$tag" = "v$s_from_version" ]; then
+      put_back
+      old_still_runs
+      return 0
+    fi
     [ "$tag" = "v$s_to_version" ] || stop "The running Scanopsis reports ${tag:-no version}, not v$s_to_version from the last upgrade ($state_rel)." \
       "If you changed the version by hand since, go back by hand as docs/versions.md describes, and delete $state_rel."
     say "Backing up the current data first, so that nothing since the upgrade is lost."
@@ -664,7 +717,8 @@ main() {
   fi
 
   timeout=${SCANOPSIS_UPGRADE_TIMEOUT:-900}
-  case $timeout in '' | *[!0-9]*) usage_error "SCANOPSIS_UPGRADE_TIMEOUT must be a number of seconds, got \"$timeout\"." ;; esac
+  case $timeout in '' | *[!0-9]* | 0*) usage_error "SCANOPSIS_UPGRADE_TIMEOUT must be a whole number of seconds from 1, without leading zeros, got \"$timeout\"." ;; esac
+  [ ${#timeout} -le 7 ] || usage_error "SCANOPSIS_UPGRADE_TIMEOUT must be at most 9999999 seconds, got \"$timeout\"."
 
   unattended=0
   if [ "$yes" = 1 ] || [ ! -t 0 ]; then unattended=1; fi

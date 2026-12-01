@@ -138,6 +138,9 @@ The command does the upgrade in these steps:
 3. It shows the changes to the Compose files, with a link to the notes for
    the version you run, and asks `Upgrade to 0.6.0 now?`. If the changes need
    a new setting in `.env`, answer `n`, add it, and run the command again.
+   If you miss one that the new Compose files require, `docker compose up -d`
+   refuses to start; the command then puts `.env` and the clone back, and the
+   old version keeps running.
 4. It switches the clone to `release/0.6.0` and builds the image
    `scanopsis:v0.6.0`, as [install the newest version](#install-the-newest-version)
    does. Scanopsis keeps running.
@@ -198,7 +201,9 @@ command. If the new version runs, it first backs up the current data with the
 note `before going back to 0.5.0`, so the scans since the upgrade are kept in
 a file. Then it names the time of the backup it goes back to, asks, and goes
 back as described above. Use it also when an upgrade was interrupted, for
-example by a closed terminal: it finishes the way back. A rollback is a way
+example by a closed terminal: it finishes the way back. If the old version
+still runs, because the upgrade stopped before the new version started, it
+restores nothing and only puts `.env` and the clone back on the old version. A rollback is a way
 out of an emergency, see
 [roll back to the previous version](#roll-back-to-the-previous-version).
 
@@ -208,7 +213,7 @@ out of an emergency, see
 it takes the command from 0.6.0 and runs it, with the steps above:
 
 ```sh
-git fetch --depth 1 origin tag v0.6.0 && git show v0.6.0:scripts/upgrade.sh > /tmp/scanopsis-upgrade.sh && sh /tmp/scanopsis-upgrade.sh 0.6.0
+git fetch --depth 1 origin tag v0.6.0 && f=$(mktemp) && git show v0.6.0:scripts/upgrade.sh > "$f" && sh "$f" 0.6.0
 ```
 
 From then on, the clone has `scripts/upgrade.sh`.

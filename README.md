@@ -238,9 +238,10 @@ The [versions guide](docs/versions.md) lists what to check for the version you
 run, and how to roll back.
 
 From 0.6.0 on, a Docker Compose installation upgrades with one command in the
-clone, `./scripts/upgrade.sh 0.6.0`: it checks the installation, backs up the
-database, builds and starts the new version, and goes back to the old one if
-the new one does not start. `./scripts/upgrade.sh rollback` goes back later.
+clone, `./scripts/upgrade.sh 0.6.0`: it checks the installation, builds the
+new version, backs up the database while the old version still runs, switches
+to the new version, and goes back to the old one if the new one does not
+start. `./scripts/upgrade.sh rollback` goes back later.
 An installation that runs 0.5.0 starts it once with the command in
 [first upgrade from 0.5.0](docs/versions.md#first-upgrade-from-050).
 
