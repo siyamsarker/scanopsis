@@ -687,7 +687,7 @@ describe('settings page', () => {
       checked_at: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
       error: '',
       notes_url: 'https://example.com/releases/0.6.0',
-      command: 'sh upgrade.sh 0.6.0',
+      command: './scripts/upgrade.sh 0.6.0',
     };
 
     function serve(item: Setting, status: object) {
@@ -711,6 +711,24 @@ describe('settings page', () => {
         ),
       ).toBeInTheDocument();
       expect(screen.getByRole('switch', { name: 'Check for new versions' })).toBeEnabled();
+    });
+
+    it('opens the upgrade steps from Settings, for phones without the sidebar notice', async () => {
+      serve(check, updateStatus);
+      renderApp('/settings');
+      fireEvent.click(await screen.findByRole('button', { name: 'Show how to upgrade to 0.6.0' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Scanopsis 0.6.0 is available' });
+      expect(within(dialog).getByText('./scripts/upgrade.sh 0.6.0')).toBeInTheDocument();
+      expect(
+        within(dialog).getByText('On the server, in the Scanopsis folder:'),
+      ).toBeInTheDocument();
+    });
+
+    it('leaves out "You run" when the version is unknown', async () => {
+      serve(check, { ...updateStatus, current: '' });
+      renderApp('/settings');
+      expect(await screen.findByText(/^Newest version: 0\.6\.0\./)).toBeInTheDocument();
+      expect(screen.queryByText(/You run/)).not.toBeInTheDocument();
     });
 
     it('says when the check failed', async () => {

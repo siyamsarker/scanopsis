@@ -20,7 +20,7 @@ const status: UpdateStatus = {
   checked_at: '2026-12-01T08:00:00Z',
   error: '',
   notes_url: 'https://example.com/releases/0.6.0',
-  command: 'sh upgrade.sh 0.6.0',
+  command: './scripts/upgrade.sh 0.6.0',
 };
 
 function serve(role: 'admin' | 'viewer', updates: Partial<UpdateStatus> = {}) {
@@ -54,7 +54,7 @@ describe('update notice', () => {
     expect(link).toHaveAttribute('href', 'https://example.com/releases/0.6.0');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
-    expect(within(dialog).getByText('sh upgrade.sh 0.6.0')).toBeInTheDocument();
+    expect(within(dialog).getByText('./scripts/upgrade.sh 0.6.0')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: /copy/i })).toBeInTheDocument();
     expect(
       within(dialog).getByText('It backs up, builds the new version, switches and checks it.'),

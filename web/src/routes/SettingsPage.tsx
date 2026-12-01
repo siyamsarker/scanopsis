@@ -19,6 +19,7 @@ import { Tag } from '../components/badges';
 import { PageHeader } from '../components/layout';
 import { ErrorState, ForbiddenState, Skeleton } from '../components/states';
 import { toast } from '../components/Toast';
+import { UpdateDialog } from '../components/shell/UpdateNotice';
 import { Tooltip } from '../components/Tooltip';
 import { formatExactTime } from '../format';
 import { buttonClass, inputClass, monoInputClass } from '../ui';
@@ -202,23 +203,40 @@ function gitlabConfigured(settings: Setting[]): boolean {
 function UpdateStatusLine({ id }: { id: string }) {
   const updates = useUpdates();
   const status = updates.data;
+  const [open, setOpen] = useState(false);
   if (!status) return null;
   let text;
   if (!status.enabled) text = 'Turned off.';
   else if (status.error) text = status.error;
-  else if (!status.latest || !status.checked_at) text = `You run ${status.current}.`;
+  else if (!status.latest || !status.checked_at)
+    text = status.current ? `You run ${status.current}.` : '';
   else {
     text = (
       <>
-        You run {status.current}. Newest version: {status.latest}.{' '}
+        {status.current ? `You run ${status.current}. ` : null}Newest version: {status.latest}.{' '}
         <When at={status.checked_at} prefix="Checked" />.
       </>
     );
   }
+  const canUpgrade = status.enabled && status.available && !status.error;
   return (
-    <p id={id} className="text-small text-text-muted">
-      {text}
-    </p>
+    <>
+      <p id={id} className="text-small text-text-muted">
+        {text}
+      </p>
+      {canUpgrade ? (
+        <>
+          <button
+            type="button"
+            className={buttonClass('secondary', 'sm')}
+            onClick={() => setOpen(true)}
+          >
+            Show how to upgrade to {status.latest}
+          </button>
+          <UpdateDialog status={status} open={open} onOpenChange={setOpen} />
+        </>
+      ) : null}
+    </>
   );
 }
 
