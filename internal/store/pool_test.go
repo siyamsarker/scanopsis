@@ -27,7 +27,7 @@ func TestPoolConfigDefaults(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			cfg, err := poolConfig(tt.url)
+			cfg, err := poolConfig(tt.url, ApplicationServer)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -55,7 +55,7 @@ func TestPoolConfigTurnsJITOff(t *testing.T) {
 		"postgres://u@h/db?options=-c%20jit%3Don":          "",
 		"postgres://u@h/db?statement_timeout=5000&jit=off": "off",
 	} {
-		cfg, err := poolConfig(url)
+		cfg, err := poolConfig(url, ApplicationServer)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +67,24 @@ func TestPoolConfigTurnsJITOff(t *testing.T) {
 
 func TestPoolConfigRejectsBadURL(t *testing.T) {
 	t.Parallel()
-	if _, err := poolConfig("postgres://u@h/db?pool_max_conns=many"); err == nil {
+	if _, err := poolConfig("postgres://u@h/db?pool_max_conns=many", ApplicationServer); err == nil {
 		t.Error("a non-numeric pool_max_conns was accepted")
+	}
+}
+
+func TestPoolConfigApplicationName(t *testing.T) {
+	t.Parallel()
+	for _, url := range []string{
+		"postgres://u@h/db",
+		"postgres://u@h/db?application_name=other",
+		"host=h dbname=db application_name=other",
+	} {
+		cfg, err := poolConfig(url, ApplicationAdmin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.ConnConfig.RuntimeParams["application_name"]; got != "scanopsis-admin" {
+			t.Errorf("%s: application_name = %q, want scanopsis-admin", url, got)
+		}
 	}
 }

@@ -208,7 +208,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 	}
 	openCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	pool, err := store.Open(openCtx, url)
+	pool, err := store.OpenAs(openCtx, url, store.ApplicationAdmin)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "scanopsis admin: %v\n", err)
 		return 1

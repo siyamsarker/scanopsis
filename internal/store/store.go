@@ -64,12 +64,28 @@ const (
 	DefaultStatementTimeout = 30 * time.Second
 )
 
-// Open connects to PostgreSQL and verifies the connection. The pool holds at
+// Application names the connections of a Scanopsis process reports to
+// PostgreSQL (application_name), so that one process can tell whether another
+// one is using the database.
+const (
+	// ApplicationServer names the connections of the running server.
+	ApplicationServer = "scanopsis"
+	// ApplicationAdmin names the connections of the admin commands.
+	ApplicationAdmin = "scanopsis-admin"
+)
+
+// Open connects to PostgreSQL as the server (see OpenAs).
+func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+	return OpenAs(ctx, databaseURL, ApplicationServer)
+}
+
+// OpenAs connects to PostgreSQL and verifies the connection. The pool holds at
 // most DefaultMaxConns connections and every statement is limited to
 // DefaultStatementTimeout, unless databaseURL sets pool_max_conns or
-// statement_timeout (as a query parameter or in "options").
-func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
-	cfg, err := poolConfig(databaseURL)
+// statement_timeout (as a query parameter or in "options"). Every connection
+// reports application as its application_name, whatever the URL says.
+func OpenAs(ctx context.Context, databaseURL, application string) (*pgxpool.Pool, error) {
+	cfg, err := poolConfig(databaseURL, application)
 	if err != nil {
 		return nil, fmt.Errorf("parse database URL: %w", err)
 	}
@@ -85,7 +101,9 @@ func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 }
 
 // poolConfig parses databaseURL and fills in the defaults the URL leaves open.
-func poolConfig(databaseURL string) (*pgxpool.Config, error) {
+// The application name is always set, overriding the URL, so that
+// ServerConnected cannot be fooled by a URL.
+func poolConfig(databaseURL, application string) (*pgxpool.Config, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, err
@@ -94,6 +112,7 @@ func poolConfig(databaseURL string) (*pgxpool.Config, error) {
 		cfg.MaxConns = DefaultMaxConns
 	}
 	params := cfg.ConnConfig.RuntimeParams
+	params["application_name"] = application
 	if _, set := params["statement_timeout"]; !set && !strings.Contains(params["options"], "statement_timeout") {
 		params["statement_timeout"] = strconv.FormatInt(DefaultStatementTimeout.Milliseconds(), 10)
 	}
@@ -105,6 +124,16 @@ func poolConfig(databaseURL string) (*pgxpool.Config, error) {
 		params["jit"] = "off"
 	}
 	return cfg, nil
+}
+
+// ServerConnected reports whether another connection to the current database
+// belongs to a running server (see ApplicationServer).
+func ServerConnected(ctx context.Context, db DBTX) (bool, error) {
+	var found bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+		WHERE datname = current_database() AND application_name = $1
+		AND pid <> pg_backend_pid())`, ApplicationServer).Scan(&found)
+	return found, err
 }
 
 // hasURLParam reports whether a connection string (URL or key=value form)
