@@ -36,6 +36,7 @@ const info: BackupInfo = {
   newer_version: false,
   uploaded_at: null,
   original_name: '',
+  note: '',
 };
 
 const preview: RestorePreview = {

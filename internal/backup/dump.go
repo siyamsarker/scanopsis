@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -92,6 +94,36 @@ type Dumper struct {
 // is complete and on disk; on any error nothing is left behind. actor is who
 // asked for it (a user name, or "scheduler"). progress may be nil.
 func (d *Dumper) Dump(ctx context.Context, kind Kind, actor string, progress func(Progress)) (Info, error) {
+	return d.DumpWithNote(ctx, kind, actor, "", progress)
+}
+
+// MaxNoteBytes is the longest note a backup can carry.
+const MaxNoteBytes = 200
+
+// checkNote refuses a note that is too long or is not plain text.
+func checkNote(note string) error {
+	if len(note) > MaxNoteBytes {
+		return fmt.Errorf("the note is %d bytes long; it can have at most %d", len(note), MaxNoteBytes)
+	}
+	if !utf8.ValidString(note) {
+		return errors.New("the note is not valid text")
+	}
+	for _, r := range note {
+		if unicode.IsControl(r) {
+			return errors.New("the note must be plain text without control characters")
+		}
+	}
+	return nil
+}
+
+// DumpWithNote is Dump with a note that says why the backup was made, kept
+// in the file and shown in the list. It works on a database of an older
+// schema than this version: the file records that schema and the tables
+// that exist there.
+func (d *Dumper) DumpWithNote(ctx context.Context, kind Kind, actor, note string, progress func(Progress)) (Info, error) {
+	if err := checkNote(note); err != nil {
+		return Info{}, fmt.Errorf("take backup: %w", err)
+	}
 	if !fileName.MatchString(d.Dir.NewName(kind, time.Now())) {
 		return Info{}, fmt.Errorf("take backup: %q is not a kind of backup", kind)
 	}
@@ -134,7 +166,7 @@ func (d *Dumper) Dump(ctx context.Context, kind Kind, actor string, progress fun
 	now := time.Now().UTC().Truncate(time.Second)
 	m := Manifest{
 		AppVersion: d.App, AppCommit: d.Commit, Schema: version, CreatedAt: now, Kind: kind,
-		CreatedBy: actor, KeyFingerprint: d.KeyFingerprint, Tables: tables,
+		CreatedBy: actor, KeyFingerprint: d.KeyFingerprint, Note: note, Tables: tables,
 	}
 	name := d.Dir.NewName(kind, now)
 	if err := d.write(ctx, tx, schema, name, m, progress); err != nil {

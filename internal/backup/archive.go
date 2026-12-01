@@ -101,15 +101,17 @@ type TableSpec struct {
 
 // Manifest describes a backup. It is the first entry of the file.
 type Manifest struct {
-	Format         int         `json:"format"`
-	AppVersion     string      `json:"app_version"`
-	AppCommit      string      `json:"app_commit"`
-	Schema         int64       `json:"schema"`
-	CreatedAt      time.Time   `json:"created_at"`
-	Kind           Kind        `json:"kind"`
-	CreatedBy      string      `json:"created_by"`
-	KeyFingerprint string      `json:"key_fingerprint"`
-	Tables         []TableSpec `json:"tables"`
+	Format         int       `json:"format"`
+	AppVersion     string    `json:"app_version"`
+	AppCommit      string    `json:"app_commit"`
+	Schema         int64     `json:"schema"`
+	CreatedAt      time.Time `json:"created_at"`
+	Kind           Kind      `json:"kind"`
+	CreatedBy      string    `json:"created_by"`
+	KeyFingerprint string    `json:"key_fingerprint"`
+	// Note says why the backup was made; older backups have none.
+	Note   string      `json:"note,omitempty"`
+	Tables []TableSpec `json:"tables"`
 }
 
 // TableSum is what the trailer records about one table.

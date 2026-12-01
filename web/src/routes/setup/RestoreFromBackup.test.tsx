@@ -30,6 +30,7 @@ const preview: RestorePreview = {
     newer_version: false,
     uploaded_at: '2026-11-23T12:00:00Z',
     original_name: 'old-host.tar.gz',
+    note: '',
   },
   schema_ok: true,
   key_matches: true,

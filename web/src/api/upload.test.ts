@@ -31,6 +31,7 @@ const backupInfo = (name: string): BackupInfo => ({
   newer_version: false,
   uploaded_at: '2026-11-23T12:00:00Z',
   original_name: 'backup.tar.gz',
+  note: '',
 });
 
 /**

@@ -47,6 +47,7 @@ function backup(overrides: Partial<BackupInfo>): BackupInfo {
     newer_version: false,
     uploaded_at: null,
     original_name: '',
+    note: '',
     ...overrides,
   };
 }
@@ -66,6 +67,7 @@ const foreign = backup({
   key_matches: false,
   uploaded_at: '2026-11-22T09:00:00Z',
   original_name: 'old-server.tar.gz',
+  note: '',
 });
 const safety = backup({
   name: 'scanopsis-backup-20261119T100000Z-before-restore-jkl012.tar.gz',
@@ -179,6 +181,28 @@ describe('backups page', () => {
     expect(screen.getByText(/12\.5 GiB free in/)).toHaveTextContent(
       '12.5 GiB free in /var/lib/scanopsis/backups',
     );
+  });
+
+  it('shows the note of a backup under its date, and none when it has none', async () => {
+    const noted = backup({
+      name: 'scanopsis-backup-20261124T090000Z-manual-note01.tar.gz',
+      kind: 'manual',
+      created_at: '2026-11-24T09:00:00Z',
+      created_by: 'local:alice',
+      note: 'before the upgrade to 0.6.0',
+    });
+    mockFetch(
+      api((call) =>
+        call.path === '/api/v1/admin/backups' && call.method === 'GET'
+          ? json(200, list({ backups: [noted, scheduled] }))
+          : undefined,
+      ),
+    );
+    renderApp('/admin/backups');
+    const table = await screen.findByRole('table', { name: 'Backups' });
+    const note = within(table).getByText('before the upgrade to 0.6.0');
+    expect(note.closest('tr')).toHaveTextContent('Manual');
+    expect(within(table).getAllByText(/before the upgrade/)).toHaveLength(1);
   });
 
   it('marks a backup made with another key and does not offer to restore it', async () => {

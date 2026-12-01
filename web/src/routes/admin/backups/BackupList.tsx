@@ -60,6 +60,11 @@ function BackupRow({ backup, busy }: { backup: BackupInfo; busy: boolean }) {
             {relativeTime(backup.created_at)}
           </span>
         </p>
+        {backup.note ? (
+          <p className="mt-0.5 text-small break-words whitespace-normal text-text-muted">
+            {backup.note}
+          </p>
+        ) : null}
         {backup.original_name ? (
           <p
             className="mt-0.5 truncate font-mono text-small text-text-muted"

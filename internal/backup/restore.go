@@ -653,7 +653,7 @@ func infoOf(name string, size int64, m Manifest, keyFingerprint string) Info {
 	}
 	return Info{
 		Name: name, Kind: kind, Size: size, CreatedAt: m.CreatedAt, CreatedBy: m.CreatedBy,
-		AppVersion: m.AppVersion, Schema: m.Schema, KeyMatches: keysMatch(m.KeyFingerprint, keyFingerprint),
+		AppVersion: m.AppVersion, Schema: m.Schema, Note: m.Note, KeyMatches: keysMatch(m.KeyFingerprint, keyFingerprint),
 		Readable: true, NewerVersion: m.Schema > store.LatestVersion(),
 	}
 }

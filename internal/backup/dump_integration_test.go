@@ -617,3 +617,86 @@ func checkWorkGrows(t *testing.T, steps []Progress) {
 		last = p.work
 	}
 }
+
+func TestDumpWithNote(t *testing.T) {
+	d, _ := newDumper(t)
+	const note = "before the upgrade to 0.6.0"
+	info, err := d.DumpWithNote(context.Background(), KindManual, "ada", note, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Kind != KindManual || info.Note != note || !fileName.MatchString(info.Name) {
+		t.Fatalf("info = %+v", info)
+	}
+	list, err := d.Dir.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Note != note || list[0].Kind != KindManual {
+		t.Fatalf("list = %+v", list)
+	}
+
+	for _, bad := range []string{"line\nbreak", "bell\a", strings.Repeat("x", 201)} {
+		if _, err := d.DumpWithNote(context.Background(), KindManual, "ada", bad, nil); err == nil {
+			t.Errorf("note %q was accepted", bad)
+		}
+	}
+	plain, err := d.Dump(context.Background(), KindManual, "ada", nil)
+	if err != nil || plain.Note != "" {
+		t.Fatalf("Dump = %+v, %v", plain, err)
+	}
+}
+
+func TestDumpOfOlderSchema(t *testing.T) {
+	ctx := context.Background()
+	d, pool := newDumper(t)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []func() error{
+		func() error { return store.DropApplicationTables(ctx, tx) },
+		func() error { return store.ReplayMigrations(ctx, tx, 0, 14) },
+		func() error { return store.RecordGooseVersions(ctx, tx, 14) },
+		func() error { return tx.Commit(ctx) },
+	} {
+		if err := step(); err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatal(err)
+		}
+	}
+	var want []string
+	for _, n := range allTables(t, pool) {
+		if !slices.Contains(Excluded, n) {
+			want = append(want, n)
+		}
+	}
+	if slices.Contains(want, "pending_gitlab_users") {
+		t.Fatal("the database is not at an older schema")
+	}
+
+	info, err := d.Dump(ctx, KindManual, "ada", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Schema != 14 {
+		t.Fatalf("Schema = %d, want 14", info.Schema)
+	}
+	f, err := os.Open(filepath.Join(d.Dir.path, info.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	m, err := ReadManifest(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, tb := range m.Tables {
+		got = append(got, tb.Name)
+	}
+	slices.Sort(got)
+	if m.Schema != 14 || !slices.Equal(got, want) {
+		t.Fatalf("manifest schema %d tables %v, want 14 and %v", m.Schema, got, want)
+	}
+}

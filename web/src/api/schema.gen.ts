@@ -1974,6 +1974,8 @@ export interface components {
              * @description Database schema version of the backup.
              */
             schema: number;
+            /** @description Why the backup was made, in plain text; empty when it has no note. */
+            note: string;
             /** @description The backup was made with the secret key this server runs with. Only such a backup can be restored. */
             key_matches: boolean;
             /** @description False when the manifest cannot be read, or a check of the whole file found it damaged (see problem): the backup can be downloaded and deleted but not restored. Without a manifest, only name, kind, size and created_at are known. */

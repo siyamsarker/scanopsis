@@ -96,6 +96,9 @@ type Info struct {
 	CreatedBy  string    `json:"created_by"`
 	AppVersion string    `json:"app_version"`
 	Schema     int64     `json:"schema"`
+	// Note says why the backup was made, in plain text; empty when it has
+	// none.
+	Note string `json:"note"`
 	// KeyMatches is true when the backup was made with the secret key this
 	// server runs with, so its encrypted values can be read after a restore.
 	KeyMatches bool `json:"key_matches"`
