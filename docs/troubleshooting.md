@@ -370,6 +370,37 @@ for wrong arguments.
 | `The backup of the current data failed.` | The backup that `rollback` makes first failed, for the reasons of `The backup before the upgrade failed.` | Fix the cause, then run `./scripts/upgrade.sh rollback` again. |
 | A line that starts with `Interrupted` | Ctrl-C, a closed terminal or a stop signal. | Follow the line after it. Once the new version was being started, `./scripts/upgrade.sh rollback` goes back. |
 
+The lines just above the message name the cause. Two examples from real runs
+(shortened; the names on your host differ). A `.env` line that 0.6.0 refuses,
+`SCANOPSIS_UPDATE_CHECK_ENABLED=never`, shows in the log of the new version:
+
+```text
+scanopsis upgrade: Scanopsis 0.6.0 did not start: its container is restarting.
+
+The last lines of the Scanopsis log:
+configuration error:
+SCANOPSIS_UPDATE_CHECK_ENABLED must be true or false, got "never"
+
+Go back to 0.5.0 now? [Y/n]
+```
+
+Fix the line as [configuration errors](#configuration-errors) describes, then
+upgrade again. [Upgrade with one command](versions.md#upgrade-with-one-command)
+shows the rest of this output, the way back.
+
+A backup folder that Scanopsis cannot write to stops the upgrade before
+anything changes:
+
+```text
+Backing up the database with scanopsis:v0.6.0 while 0.5.0 still runs.
+scanopsis admin: Scanopsis cannot write to the backup folder. Make it writable for the user the server runs as (uid 65532 in the container image), and check that the disk has free space and is not read-only. (the backup folder cannot be used: /var/lib/scanopsis/backups: open /var/lib/scanopsis/backups/.write-test-905246292: permission denied)
+scanopsis upgrade: The backup before the upgrade failed.
+The output above shows why. Nothing was changed: the clone is back on 0.5.0 and Scanopsis 0.5.0 still runs.
+```
+
+Fix the folder as [backups and restores](#backups-and-restores) describes,
+then run the command again.
+
 ## Containers and the host
 
 | What you see | Cause | Fix |

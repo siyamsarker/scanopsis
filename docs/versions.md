@@ -168,6 +168,35 @@ changes. The old image stays on the host as the way back. `.env`, the secrets,
 the data and the files git does not track, such as `compose.override.yaml`,
 stay as they are.
 
+An upgrade from 0.5.0 prints this (an example from a real run: the backup
+name and the times on your host differ). The changes to the Compose files, the
+build output and the progress lines of Docker Compose are left out. 0.6.0
+changes nothing in the database, so no migration lines show:
+
+```text
+Fetching version 0.6.0 from origin.
+Scanopsis 0.5.0 runs here. Upgrading to 0.6.0.
+
+Changes to the Compose files from 0.5.0 to 0.6.0 (lines with + are new):
+
+Add the new settings you need to deploy/compose/.env; .env, the secrets and the data stay as they are.
+Read what changes from 0.5.0 first: https://github.com/siyamsarker/scanopsis/blob/release/0.6.0/docs/versions.md#from-050
+
+Upgrade to 0.6.0 now? Scanopsis 0.5.0 keeps running while the image builds and the backup is made. [y/N] y
+Switching the clone to release/0.6.0.
+Building the image scanopsis:v0.6.0. This takes a few minutes.
+Backing up the database with scanopsis:v0.6.0 while 0.5.0 still runs.
+Backup written: scanopsis-backup-20261201T093243Z-manual-3p2k4y.tar.gz (in deploy/compose/backups, also listed on the Backups page).
+Starting Scanopsis 0.6.0.
+Waiting for Scanopsis 0.6.0 to answer, for up to 15 minutes. Database changes run first; their log lines show here.
+
+Scanopsis 0.6.0 runs.
+The clone is on release/0.6.0 and deploy/compose/.env names scanopsis:v0.6.0.
+The backup from before the upgrade is scanopsis-backup-20261201T093243Z-manual-3p2k4y.tar.gz in deploy/compose/backups.
+The image scanopsis:v0.5.0 stays on this host as the way back. To go back to 0.5.0 with that backup, run:
+  scripts/upgrade.sh rollback
+```
+
 If the new version does not start or reports another version, the command
 prints the reason and the last lines of the log, and asks
 `Go back to 0.5.0 now? [Y/n]`. Yes, also just Enter, goes back: it stops
@@ -179,6 +208,37 @@ checks that it answers. Changes made in the moment between the backup and
 the switch are not in the backup. `n` leaves the new version as it is, so that
 you can look at it; go back later with `./scripts/upgrade.sh rollback`.
 
+For example, a line in `.env` that the new version refuses stops it at start.
+In this real run, `.env` held `SCANOPSIS_UPDATE_CHECK_ENABLED=never`, which
+0.5.0 ignores and 0.6.0 refuses. After `Starting Scanopsis 0.6.0.` the output
+went on like this (the names and times on your host differ):
+
+```text
+Waiting for Scanopsis 0.6.0 to answer, for up to 15 minutes. Database changes run first; their log lines show here.
+scanopsis upgrade: Scanopsis 0.6.0 did not start: its container is restarting.
+
+The last lines of the Scanopsis log:
+configuration error:
+SCANOPSIS_UPDATE_CHECK_ENABLED must be true or false, got "never"
+configuration error:
+SCANOPSIS_UPDATE_CHECK_ENABLED must be true or false, got "never"
+configuration error:
+SCANOPSIS_UPDATE_CHECK_ENABLED must be true or false, got "never"
+
+Go back to 0.5.0 now? [Y/n] y
+Stopping Scanopsis.
+Restoring scanopsis-backup-20261201T093421Z-manual-mqk3q4.tar.gz at the database schema of 0.5.0.
+Restored scanopsis-backup-20261201T093421Z-manual-mqk3q4.tar.gz (database schema 17).
+Starting Scanopsis 0.5.0.
+Waiting for Scanopsis 0.5.0 to answer, for up to 15 minutes. Database changes run first; their log lines show here.
+
+Scanopsis 0.5.0 runs again, with the data of the backup from 2026-12-01 09:34 UTC.
+Please tell us what went wrong: https://github.com/siyamsarker/scanopsis/issues
+```
+
+The log lines name the cause. Correct the line in `.env`, here to `false` or
+`true`, and run the upgrade again.
+
 Without anyone to answer, the command asks nothing and goes back at once when
 the new version does not start. That is the case with `--yes`, and whenever no
 terminal is attached, for example in a cron job:
@@ -188,7 +248,8 @@ terminal is attached, for example in a cron job:
 ```
 
 The command exits with 0 when the new version runs, with 1 when it stopped or
-went back, and with 2 when the arguments are wrong.
+went back, and with 2 when the arguments are wrong. `rollback` exits with 0
+once the old version runs again.
 
 #### Go back after an upgrade
 
@@ -200,10 +261,34 @@ This goes back to the version that ran before the last upgrade with the
 command. If the new version runs, it first backs up the current data with the
 note `before going back to 0.5.0`, so the scans since the upgrade are kept in
 a file. Then it names the time of the backup it goes back to, asks, and goes
-back as described above. Use it also when an upgrade was interrupted, for
-example by a closed terminal: it finishes the way back. If the old version
-still runs, because the upgrade stopped before the new version started, it
-restores nothing and only puts `.env` and the clone back on the old version. A rollback is a way
+back as described above. The question defaults to no, so type `y`. A real run
+(the names and times on your host differ; the progress lines of Docker
+Compose are left out):
+
+```text
+Backing up the current data first, so that nothing since the upgrade is lost.
+Backup written: scanopsis-backup-20261201T093317Z-manual-s6gc0x.tar.gz (in deploy/compose/backups).
+
+This goes back to Scanopsis 0.5.0 with the backup from 2026-12-01 09:32 UTC (scanopsis-backup-20261201T093243Z-manual-3p2k4y.tar.gz), made before the upgrade to 0.6.0.
+Scans and changes since then are not in it; they stay in the backup scanopsis-backup-20261201T093317Z-manual-s6gc0x.tar.gz.
+Go back to 0.5.0 now? [y/N] y
+Stopping Scanopsis.
+Restoring scanopsis-backup-20261201T093243Z-manual-3p2k4y.tar.gz at the database schema of 0.5.0.
+Restored scanopsis-backup-20261201T093243Z-manual-3p2k4y.tar.gz (database schema 17).
+Starting Scanopsis 0.5.0.
+Waiting for Scanopsis 0.5.0 to answer, for up to 15 minutes. Database changes run first; their log lines show here.
+
+Scanopsis 0.5.0 runs again, with the data of the backup from 2026-12-01 09:32 UTC.
+Please tell us what went wrong: https://github.com/siyamsarker/scanopsis/issues
+```
+
+The Backups page of 0.5.0 lists both backups too, without their notes,
+because 0.5.0 shows no notes.
+
+Use the command also when an upgrade was interrupted, for example by a closed
+terminal: it finishes the way back. If the old version still runs, because
+the upgrade stopped before the new version started, it restores nothing and
+only puts `.env` and the clone back on the old version. A rollback is a way
 out of an emergency, see
 [roll back to the previous version](#roll-back-to-the-previous-version).
 
@@ -216,7 +301,9 @@ it takes the command from 0.6.0 and runs it, with the steps above:
 git fetch --depth 1 origin tag v0.6.0 && f=$(mktemp) && git show v0.6.0:scripts/upgrade.sh > "$f" && sh "$f" 0.6.0
 ```
 
-From then on, the clone has `scripts/upgrade.sh`.
+From then on, the clone has `scripts/upgrade.sh`. A `rollback` to 0.5.0 puts
+the clone back on 0.5.0, which has no `scripts/upgrade.sh`; for the next
+upgrade, run this command again.
 
 ### Upgrade by hand
 
