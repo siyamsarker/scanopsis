@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +29,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/siyamsarker/scanopsis/internal/auth"
@@ -1153,5 +1155,204 @@ VALUES (1, 'image', 'app', 'app', 1, 1, 'main', false, 'c', 2, $1, '\x00'), (1, 
 	}
 	if _, err := PreviewRestore(ctx, damaged, testFingerprint(t), testSigning(t), 90, now); !errors.Is(err, ErrCorrupt) {
 		t.Errorf("damaged file: err = %v, want ErrCorrupt", err)
+	}
+}
+
+// databaseURL returns the URL of the database of pool, a database of its own
+// for each test.
+func databaseURL(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	cfg := pool.Config()
+	u, err := url.Parse(cfg.ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + cfg.ConnConfig.Database
+	return u.String()
+}
+
+// adminPool connects to the database of pool as the admin commands do.
+func adminPool(t *testing.T, pool *pgxpool.Pool) *pgxpool.Pool {
+	t.Helper()
+	admin, err := store.OpenAs(context.Background(), databaseURL(t, pool), store.ApplicationAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(admin.Close)
+	return admin
+}
+
+// atSchema replaces the tables of pool with empty ones at schema version,
+// recorded as goose records them.
+func atSchema(t *testing.T, pool *pgxpool.Pool, version int64) {
+	t.Helper()
+	ctx := context.Background()
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := store.DropApplicationTables(ctx, tx); err != nil {
+			return err
+		}
+		if err := store.ReplayMigrations(ctx, tx, 0, version); err != nil {
+			return err
+		}
+		return store.RecordGooseVersions(ctx, tx, version)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// backupAt14 fills pool at schema 14 with rows and takes a backup of it. It
+// returns the path of the backup and a snapshot of the data it holds.
+func backupAt14(t *testing.T, pool *pgxpool.Pool) (string, map[string][]string) {
+	t.Helper()
+	atSchema(t, pool, 14)
+	mustExec(t, pool, `
+INSERT INTO users (source, username, role, password_hash) VALUES ('local', 'alice', 'admin', 'x');
+INSERT INTO users (source, gitlab_user_id, gitlab_issuer, username, role) VALUES ('gitlab', 7, 'https://gitlab.example.com', 'bob', 'viewer');
+INSERT INTO recovery_codes (user_id, code_hash, version) VALUES (1, decode(repeat('01', 32), 'hex'), 1);
+INSERT INTO settings (key, value, source, updated_by) VALUES ('gitlab.url', '"https://gitlab.example.com"', 'ui', 'alice'), ('backup.keep_days', '7', 'ui', 'alice');
+INSERT INTO services (name, gitlab_project_path, sonar_project_key, created_via) VALUES ('payments-api', 'example/payments-api', 'example_payments-api', 'manual');
+INSERT INTO scans (service_id, kind, artifact_name, artifact_key, gitlab_pipeline_id, gitlab_job_id, ref, ref_protected, commit_sha, schema_version, scanned_at, raw_report)
+  SELECT 1, 'image', 'app', 'app', g, g, 'main', true, 'c' || g, 2, now() - g * interval '1 hour', '\x1f8b' FROM generate_series(1, 5) g;
+INSERT INTO vulnerabilities (scan_id, target, class, pkg_name, vuln_id, severity) SELECT id, 't', 'os-pkgs', 'pkg', 'CVE-2024-1', 'HIGH' FROM scans;
+INSERT INTO audit_log (actor, action) VALUES ('alice', 'login.succeeded');
+`)
+	want := snapshot(t, pool)
+	path := dumpPool(t, pool, testFingerprint(t))
+	if m := manifestOf(t, path); m.Schema != 14 {
+		t.Fatalf("the backup has schema %d, want 14", m.Schema)
+	}
+	return path, want
+}
+
+func atBackupSchemaOpts(t *testing.T) RestoreOptions {
+	o := restoreOpts(t)
+	o.AtBackupSchema = true
+	return o
+}
+
+func TestRestoreAtBackupSchema(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := storetest.New(t)
+	path, want := backupAt14(t, pool)
+	old := storetest.New(t)
+	atSchema(t, old, 14)
+	wantSchema := schemaOf(t, old)
+
+	// The upgrade: the newer migrations run, and rows only the newer schema
+	// accepts are added.
+	if err := store.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, `INSERT INTO users (source, gitlab_issuer, username, role) VALUES ('gitlab', 'https://gitlab.example.com', 'dave', 'viewer')`)
+	mustExec(t, pool, `INSERT INTO services (name, gitlab_project_path, created_via) VALUES ('orders-api', 'example/orders-api', 'manual')`)
+	admin := adminPool(t, pool)
+
+	// This server's settings belong to the newer version; going back takes
+	// the backup's.
+	before := snapshot(t, pool)
+	o := atBackupSchemaOpts(t)
+	o.KeepHostSettings = true
+	if err := Restore(ctx, admin, path, o); err == nil {
+		t.Fatal("a restore at the backup's schema that keeps this server's settings was accepted")
+	}
+	sameSnapshot(t, "after the refused restore", before, snapshot(t, pool))
+
+	if err := Restore(ctx, admin, path, atBackupSchemaOpts(t)); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if v, err := store.SchemaVersion(ctx, pool); err != nil || v != 14 {
+		t.Errorf("schema version after the restore = %d (%v), want 14", v, err)
+	}
+	if got := schemaOf(t, pool); !slices.Equal(wantSchema, got) {
+		t.Errorf("schema after the restore differs from schema 14:\nwant %q\ngot  %q", wantSchema, got)
+	}
+	got := snapshot(t, pool)
+	if len(got["audit_log"]) != len(want["audit_log"])+1 {
+		t.Errorf("audit log after the restore: %d rows, want %d", len(got["audit_log"]), len(want["audit_log"])+1)
+	}
+	for _, k := range []string{"audit_log", "(sequences)"} {
+		delete(want, k)
+		delete(got, k)
+	}
+	sameSnapshot(t, "after the restore", want, got)
+
+	// A later upgrade applies the newer migrations again.
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := store.ReplayMigrations(ctx, tx, 14, store.LatestVersion()); err != nil {
+			return err
+		}
+		return errors.New("roll back")
+	}); err == nil || err.Error() != "roll back" {
+		t.Fatalf("replay the newer migrations: %v", err)
+	}
+	if err := store.Migrate(ctx, pool); err != nil {
+		t.Fatalf("migrate after the restore: %v", err)
+	}
+	gooseClean(t, pool)
+	if want, got := schemaOf(t, storetest.New(t)), schemaOf(t, pool); !slices.Equal(want, got) {
+		t.Errorf("schema after the upgrade differs from a migrated one:\nwant %q\ngot  %q", want, got)
+	}
+}
+
+func TestRestoreRefusedWhileServerConnected(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := storetest.New(t)
+	seedAll(t, pool)
+	path := dumpPool(t, pool, testFingerprint(t))
+	changeAll(t, pool)
+	admin := adminPool(t, pool)
+	server, err := store.Open(ctx, databaseURL(t, pool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	before := snapshot(t, pool)
+	err = Restore(ctx, admin, path, atBackupSchemaOpts(t))
+	if !errors.Is(err, ErrServerRunning) {
+		t.Fatalf("err = %v, want ErrServerRunning", err)
+	}
+	if want := "Scanopsis is still running on this database. Stop it with docker compose stop scanopsis, then try again."; err.Error() != want {
+		t.Errorf("message %q, want %q", err.Error(), want)
+	}
+	sameSnapshot(t, "after the refusal", before, snapshot(t, pool))
+
+	// The restore the server itself runs does not look for a server.
+	if err := Restore(ctx, server, path, restoreOpts(t)); err != nil {
+		t.Fatalf("restore by the server: %v", err)
+	}
+}
+
+func TestRestoreAtBackupSchemaAuditAtOldSchema(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := storetest.New(t)
+	path, _ := backupAt14(t, pool)
+	if err := store.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := Restore(ctx, adminPool(t, pool), path, atBackupSchemaOpts(t)); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if v, err := store.SchemaVersion(ctx, pool); err != nil || v != 14 {
+		t.Fatalf("schema version after the restore = %d (%v), want 14", v, err)
+	}
+	events, err := store.New(pool).ListAuditEvents(ctx, store.ListAuditEventsParams{
+		ActionName: pgtype.Text{String: actionRestored, Valid: true}, MaxRows: 10,
+	})
+	if err != nil {
+		t.Fatalf("read the audit log at schema 14: %v", err)
+	}
+	if len(events) != 1 || events[0].Actor != "alice" {
+		t.Fatalf("audit entries %+v, want one by alice", events)
+	}
+	var detail map[string]string
+	if err := json.Unmarshal(events[0].Detail, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail["name"] != filepath.Base(path) || detail["actor"] != "alice" || detail["app_version"] != "0.4.0" {
+		t.Errorf("audit detail %v", detail)
 	}
 }

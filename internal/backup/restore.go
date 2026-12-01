@@ -38,6 +38,10 @@ var (
 	// example because the connection broke: the database may hold the
 	// backup's data or the data from before.
 	ErrCommitUncertain = errors.New("the database did not confirm the end of the restore, so it may or may not have been saved")
+	// ErrServerRunning means a restore at the backup's schema found a running
+	// server connected to the database (see store.ServerConnected). Its
+	// message is shown to the operator as it is, as whole sentences.
+	ErrServerRunning = errors.New("Scanopsis is still running on this database. Stop it with docker compose stop scanopsis, then try again.") //nolint:staticcheck // ST1005: shown as whole sentences
 )
 
 // actionRestored is the audit action of a finished restore.
@@ -82,6 +86,15 @@ type RestoreOptions struct {
 	// backup. A restore into a running installation keeps them; a restore
 	// that sets up a new installation takes them from the backup.
 	KeepHostSettings bool
+	// AtBackupSchema recreates the database at the schema version of the
+	// backup instead of the latest one: the migrations newer than the backup
+	// are neither applied nor recorded, so the version that made the backup
+	// can run on the database again, and a later upgrade applies them as it
+	// would have. It is how a failed upgrade goes back; the older version
+	// cannot do it, since it drops only the tables it knows. The server must
+	// not be running (ErrServerRunning), and the settings are all taken from
+	// the backup, so KeepHostSettings must be false.
+	AtBackupSchema bool
 	// Actor is who started the restore, for the audit log.
 	Actor string
 	// KeyFingerprint is KeyFingerprint of the secret key this server runs
@@ -246,17 +259,18 @@ func (c ctxReader) Read(p []byte) (int, error) {
 // one transaction: it drops the Scanopsis tables,
 // creates them again at the schema version of the backup, loads every
 // table with COPY, sets each sequence after the highest restored id,
-// applies the migrations that are newer than the backup and records them
-// as goose does, puts back this server's backup settings if asked to,
-// deletes all sessions and writes a "backup.restored" entry to the restored
-// audit log. Only then is it committed: on any failure, including a
+// applies the migrations that are newer than the backup (none with
+// AtBackupSchema) and records the versions as goose does, puts back this
+// server's backup settings if asked to, deletes all sessions and writes a
+// "backup.restored" entry to the restored audit log. Only then is it committed: on any failure, including a
 // cancelled ctx, the transaction is rolled back and the database is
 // exactly as it was. A failed commit is the exception: PostgreSQL may have
 // committed before the error, so Restore returns ErrCommitUncertain.
 //
 // Restore depends only on the database and the file, not on the state of a
 // running server; the caller stops other writers and reloads what it caches
-// afterwards.
+// afterwards. Only a restore with AtBackupSchema looks for a running server,
+// before it reads the file and again before it replaces the data.
 func Restore(ctx context.Context, pool *pgxpool.Pool, path string, o RestoreOptions) error {
 	if o.Actor == "" {
 		return errors.New("restore backup: no actor given")
@@ -266,6 +280,14 @@ func Restore(ctx context.Context, pool *pgxpool.Pool, path string, o RestoreOpti
 	}
 	if len(o.SigningKey) == 0 {
 		return fmt.Errorf("restore backup: %w", errNoKey)
+	}
+	if o.AtBackupSchema {
+		if o.KeepHostSettings {
+			return errors.New("restore backup: a restore at the backup's schema takes all settings from the backup and cannot keep this server's")
+		}
+		if err := checkNoServer(ctx, pool); err != nil {
+			return err
+		}
 	}
 	f, err := os.Open(path) //nolint:gosec // the caller resolves path in the backup folder
 	if err != nil {
@@ -321,6 +343,13 @@ func Restore(ctx context.Context, pool *pgxpool.Pool, path string, o RestoreOpti
 			return fmt.Errorf("restore backup: %w", err)
 		}
 	}
+	// Checking the file may have taken minutes, time enough to start the
+	// server again.
+	if o.AtBackupSchema {
+		if err := checkNoServer(ctx, pool); err != nil {
+			return err
+		}
+	}
 	if err := rewind(); err != nil {
 		return fmt.Errorf("restore backup: %w", err)
 	}
@@ -331,6 +360,19 @@ func Restore(ctx context.Context, pool *pgxpool.Pool, path string, o RestoreOpti
 	o.Progress = report
 	if err := restoreTx(ctx, pool, src, limit, filepath.Base(path), m, o); err != nil {
 		return fmt.Errorf("restore backup: %w", err)
+	}
+	return nil
+}
+
+// checkNoServer returns ErrServerRunning when a running server is connected
+// to the database of pool.
+func checkNoServer(ctx context.Context, pool *pgxpool.Pool) error {
+	running, err := store.ServerConnected(ctx, pool)
+	if err != nil {
+		return fmt.Errorf("restore backup: look for a running server: %w", err)
+	}
+	if running {
+		return ErrServerRunning
 	}
 	return nil
 }
@@ -389,8 +431,11 @@ func restoreTx(ctx context.Context, pool *pgxpool.Pool, f io.Reader, limit int64
 	if err := o.testHook(stageSequences); err != nil {
 		return err
 	}
-	latest := store.LatestVersion()
-	if err := store.ReplayMigrations(ctx, tx, m.Schema, latest); err != nil {
+	target := store.LatestVersion()
+	if o.AtBackupSchema {
+		target = m.Schema
+	}
+	if err := store.ReplayMigrations(ctx, tx, m.Schema, target); err != nil {
 		return err
 	}
 	// The newer migrations may have added identity columns or rows.
@@ -400,7 +445,7 @@ func restoreTx(ctx context.Context, pool *pgxpool.Pool, f io.Reader, limit int64
 	if err := o.testHook(stageMigrated); err != nil {
 		return err
 	}
-	if err := store.RecordGooseVersions(ctx, tx, latest); err != nil {
+	if err := store.RecordGooseVersions(ctx, tx, target); err != nil {
 		return err
 	}
 	if err := o.testHook(stageRecorded); err != nil {
