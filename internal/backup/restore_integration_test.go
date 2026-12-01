@@ -1225,6 +1225,7 @@ INSERT INTO audit_log (actor, action) VALUES ('alice', 'login.succeeded');
 }
 
 func atBackupSchemaOpts(t *testing.T) RestoreOptions {
+	t.Helper()
 	o := restoreOpts(t)
 	o.AtBackupSchema = true
 	return o
@@ -1253,8 +1254,8 @@ func TestRestoreAtBackupSchema(t *testing.T) {
 	before := snapshot(t, pool)
 	o := atBackupSchemaOpts(t)
 	o.KeepHostSettings = true
-	if err := Restore(ctx, admin, path, o); err == nil {
-		t.Fatal("a restore at the backup's schema that keeps this server's settings was accepted")
+	if err := Restore(ctx, admin, path, o); !errors.Is(err, errKeepHostSettings) {
+		t.Fatalf("a restore at the backup's schema that keeps this server's settings: err = %v, want errKeepHostSettings", err)
 	}
 	sameSnapshot(t, "after the refused restore", before, snapshot(t, pool))
 
@@ -1314,15 +1315,44 @@ func TestRestoreRefusedWhileServerConnected(t *testing.T) {
 	if !errors.Is(err, ErrServerRunning) {
 		t.Fatalf("err = %v, want ErrServerRunning", err)
 	}
-	if want := "Scanopsis is still running on this database. Stop it with docker compose stop scanopsis, then try again."; err.Error() != want {
-		t.Errorf("message %q, want %q", err.Error(), want)
-	}
 	sameSnapshot(t, "after the refusal", before, snapshot(t, pool))
 
 	// The restore the server itself runs does not look for a server.
 	if err := Restore(ctx, server, path, restoreOpts(t)); err != nil {
 		t.Fatalf("restore by the server: %v", err)
 	}
+}
+
+// A server that starts while the file is being checked is found before the
+// data is replaced.
+func TestRestoreRefusedWhenServerStartsDuringCheck(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := storetest.New(t)
+	seedAll(t, pool)
+	path := dumpPool(t, pool, testFingerprint(t))
+	changeAll(t, pool)
+	admin := adminPool(t, pool)
+	before := snapshot(t, pool)
+
+	o := atBackupSchemaOpts(t)
+	o.Verified = func(ctx context.Context) error {
+		server, err := store.Open(ctx, databaseURL(t, pool))
+		if err != nil {
+			return err
+		}
+		t.Cleanup(server.Close)
+		return nil
+	}
+	replaced := false
+	o.BeforeReplace = func() { replaced = true }
+	if err := Restore(ctx, admin, path, o); !errors.Is(err, ErrServerRunning) {
+		t.Fatalf("err = %v, want ErrServerRunning", err)
+	}
+	if replaced {
+		t.Error("BeforeReplace was called although a server is running")
+	}
+	sameSnapshot(t, "after the refusal", before, snapshot(t, pool))
 }
 
 func TestRestoreAtBackupSchemaAuditAtOldSchema(t *testing.T) {

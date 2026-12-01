@@ -39,10 +39,13 @@ var (
 	// backup's data or the data from before.
 	ErrCommitUncertain = errors.New("the database did not confirm the end of the restore, so it may or may not have been saved")
 	// ErrServerRunning means a restore at the backup's schema found a running
-	// server connected to the database (see store.ServerConnected). Its
-	// message is shown to the operator as it is, as whole sentences.
-	ErrServerRunning = errors.New("Scanopsis is still running on this database. Stop it with docker compose stop scanopsis, then try again.") //nolint:staticcheck // ST1005: shown as whole sentences
+	// server connected to the database (see store.ServerConnected).
+	ErrServerRunning = errors.New("a Scanopsis server is still running on this database")
 )
+
+// errKeepHostSettings refuses a restore at the backup's schema that should
+// keep this server's settings: going back takes all of them from the backup.
+var errKeepHostSettings = errors.New("a restore at the backup's schema takes all settings from the backup and cannot keep this server's")
 
 // actionRestored is the audit action of a finished restore.
 const actionRestored = "backup.restored"
@@ -255,22 +258,23 @@ func (c ctxReader) Read(p []byte) (int, error) {
 // (ErrNewerSchema).
 //
 // Once the file passed, Verified and then BeforeReplace are called. The
-// restore then runs in
-// one transaction: it drops the Scanopsis tables,
-// creates them again at the schema version of the backup, loads every
-// table with COPY, sets each sequence after the highest restored id,
-// applies the migrations that are newer than the backup (none with
-// AtBackupSchema) and records the versions as goose does, puts back this
-// server's backup settings if asked to, deletes all sessions and writes a
-// "backup.restored" entry to the restored audit log. Only then is it committed: on any failure, including a
-// cancelled ctx, the transaction is rolled back and the database is
-// exactly as it was. A failed commit is the exception: PostgreSQL may have
-// committed before the error, so Restore returns ErrCommitUncertain.
+// restore then runs in one transaction: it drops the Scanopsis tables,
+// creates them again at the schema version of the backup, loads every table
+// with COPY, sets each sequence after the highest restored id, applies the
+// migrations that are newer than the backup (none with AtBackupSchema) and
+// records the versions as goose does, puts back this server's backup
+// settings if asked to, deletes all sessions and writes a "backup.restored"
+// entry to the restored audit log. Only then is it committed: on any
+// failure, including a cancelled ctx, the transaction is rolled back and the
+// database is exactly as it was. A failed commit is the exception:
+// PostgreSQL may have committed before the error, so Restore returns
+// ErrCommitUncertain.
 //
 // Restore depends only on the database and the file, not on the state of a
 // running server; the caller stops other writers and reloads what it caches
-// afterwards. Only a restore with AtBackupSchema looks for a running server,
-// before it reads the file and again before it replaces the data.
+// afterwards. Only a restore with AtBackupSchema looks for a running server
+// (ErrServerRunning), before it reads the file and again before it replaces
+// the data.
 func Restore(ctx context.Context, pool *pgxpool.Pool, path string, o RestoreOptions) error {
 	if o.Actor == "" {
 		return errors.New("restore backup: no actor given")
@@ -283,7 +287,7 @@ func Restore(ctx context.Context, pool *pgxpool.Pool, path string, o RestoreOpti
 	}
 	if o.AtBackupSchema {
 		if o.KeepHostSettings {
-			return errors.New("restore backup: a restore at the backup's schema takes all settings from the backup and cannot keep this server's")
+			return fmt.Errorf("restore backup: %w", errKeepHostSettings)
 		}
 		if err := checkNoServer(ctx, pool); err != nil {
 			return err
@@ -372,7 +376,7 @@ func checkNoServer(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("restore backup: look for a running server: %w", err)
 	}
 	if running {
-		return ErrServerRunning
+		return fmt.Errorf("restore backup: %w", ErrServerRunning)
 	}
 	return nil
 }
