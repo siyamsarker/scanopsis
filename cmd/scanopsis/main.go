@@ -334,11 +334,7 @@ func serveApp(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 // then fails with that reason, which is returned as folderErr. A secret key
 // that cannot give a fingerprint or a signing key stops the start.
 func newBackupService(cfg *config.Config, pool *pgxpool.Pool, conf *settings.Service, rec auth.AuditRecorder, log *slog.Logger, afterRestore func(context.Context) error) (svc *backup.Service, folderErr error, err error) {
-	fingerprint, err := backup.KeyFingerprint(cfg.SecretKey)
-	if err != nil {
-		return nil, nil, err
-	}
-	signingKey, err := backup.SigningKey(cfg.SecretKey)
+	fingerprint, signingKey, err := backupKeys(cfg.SecretKey)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -361,12 +357,32 @@ func newBackupService(cfg *config.Config, pool *pgxpool.Pool, conf *settings.Ser
 		return nil, nil, err
 	default:
 		o.Dir = dir
-		o.Dumper = &backup.Dumper{
-			Pool: pool, Dir: dir, App: version, Commit: resolveCommit(),
-			KeyFingerprint: fingerprint, SigningKey: signingKey,
-		}
+		o.Dumper = newDumper(pool, dir, fingerprint, signingKey)
 	}
 	return backup.NewService(o), folderErr, nil
+}
+
+// backupKeys derives from the secret key what a backup needs: the
+// fingerprint that tells which key made it and the key that signs it.
+func backupKeys(secretKey []byte) (fingerprint string, signingKey []byte, err error) {
+	fingerprint, err = backup.KeyFingerprint(secretKey)
+	if err != nil {
+		return "", nil, err
+	}
+	signingKey, err = backup.SigningKey(secretKey)
+	if err != nil {
+		return "", nil, err
+	}
+	return fingerprint, signingKey, nil
+}
+
+// newDumper returns the Dumper of this build, used by the server and by the
+// admin command.
+func newDumper(pool *pgxpool.Pool, dir *backup.Dir, fingerprint string, signingKey []byte) *backup.Dumper {
+	return &backup.Dumper{
+		Pool: pool, Dir: dir, App: version, Commit: resolveCommit(),
+		KeyFingerprint: fingerprint, SigningKey: signingKey,
+	}
 }
 
 // mergeFeatures combines the handlers of the feature packages, keyed by

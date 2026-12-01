@@ -80,6 +80,18 @@ func TestAdminUsageErrors(t *testing.T) {
 		"delete-user force twice": {"delete-user", "--force", "--force", "local:a"},
 		"delete-user force two":   {"delete-user", "--force", "local:a", "local:b"},
 		"disable-user short flag": {"disable-user", "-f", "local:a"},
+		"backup unknown flag":     {"backup", "--force"},
+		"backup argument":         {"backup", "now"},
+		"backup note no value":    {"backup", "--note"},
+		"backup note twice":       {"backup", "--note", "a", "--note", "b"},
+		"restore none":            {"restore"},
+		"restore no flag":         {"restore", "scanopsis-backup-20261201T000000Z-manual-abc123.tar.gz"},
+		"restore unknown flag":    {"restore", "--at-backup-schema", "--force", "x"},
+		"restore no file":         {"restore", "--at-backup-schema"},
+		"restore two files":       {"restore", "--at-backup-schema", "a", "b"},
+		"restore path":            {"restore", "--at-backup-schema", "backups/a.scanopsis"},
+		"restore absolute path":   {"restore", "--at-backup-schema", "/var/lib/scanopsis/backups/a.scanopsis"},
+		"restore dot dot":         {"restore", "--at-backup-schema", ".."},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -800,5 +812,29 @@ func TestAccessCommands(t *testing.T) {
 	}
 	if len(f.rec.events) != 3 {
 		t.Fatalf("a failed change was audited: %v", f.rec.events)
+	}
+}
+
+func TestAdminUsageListsBackupCommands(t *testing.T) {
+	for _, want := range []string{"backup [--note <text>]", "restore --at-backup-schema <file name>"} {
+		if !strings.Contains(adminUsage, want) {
+			t.Errorf("the usage lacks %q", want)
+		}
+	}
+}
+
+func TestAdminBackupRestoreMessages(t *testing.T) {
+	env := map[string]string{"SCANOPSIS_DATABASE_URL": "postgres://127.0.0.1:1/x"}
+	_, _, errs := runAdminArgs(env, "restore", "x.scanopsis")
+	if !strings.Contains(errs, "restore needs --at-backup-schema") || !strings.Contains(errs, "Backups page") {
+		t.Errorf("restore without the flag: %q", errs)
+	}
+	_, _, errs = runAdminArgs(env, "restore", "--at-backup-schema", "a/b")
+	if !strings.Contains(errs, "a name in the backup folder") {
+		t.Errorf("restore with a path: %q", errs)
+	}
+	_, _, errs = runAdminArgs(env, "backup", "--note")
+	if !strings.Contains(errs, "--note needs a value") {
+		t.Errorf("backup --note: %q", errs)
 	}
 }

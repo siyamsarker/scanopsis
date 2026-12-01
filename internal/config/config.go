@@ -76,6 +76,29 @@ func Seeds(getenv func(string) string, readFile func(string) ([]byte, error)) (m
 	return m, nil
 }
 
+// BackupConfig is what the command line needs to make and restore backups.
+type BackupConfig struct {
+	// BackupDir is the absolute path of the folder that holds backup files.
+	BackupDir string
+	// SecretKey is the 32-byte encryption key.
+	SecretKey []byte
+}
+
+// Backup reads BackupConfig exactly as Load does, without the variables only
+// the server needs.
+func Backup(getenv func(string) string, readFile func(string) ([]byte, error)) (BackupConfig, error) {
+	l := loader{getenv: getenv, readFile: readFile}
+	c := BackupConfig{BackupDir: l.str("BACKUP_DIR", "/var/lib/scanopsis/backups")}
+	if !path.IsAbs(c.BackupDir) {
+		l.fail("BACKUP_DIR", fmt.Sprintf("must be an absolute path, got %q", c.BackupDir))
+	}
+	c.SecretKey = l.secretKey("SECRET_KEY")
+	if err := errors.Join(l.errs...); err != nil {
+		return BackupConfig{}, err
+	}
+	return c, nil
+}
+
 // Load reads the configuration. getenv and readFile are normally os.Getenv
 // and os.ReadFile; tests pass fakes. All problems are reported together.
 func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (*Config, error) {

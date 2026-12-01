@@ -143,7 +143,7 @@ Add the `detail` column to see what changed. It never holds a secret.
 
 ## Administration commands
 
-Seven commands run inside the container and work on the database directly. Use
+Nine commands run inside the container and work on the database directly. Use
 them when the web interface cannot help, for example when the only
 administrator lost a password or a phone.
 
@@ -156,6 +156,8 @@ administrator lost a password or a phone.
 | `enable-user <account>` | Lets a disabled account sign in again. |
 | `delete-user <account>` | Deletes an account. |
 | `export-report <scan-id>` | Writes the original Trivy report of a scan as JSON. |
+| `backup [--note <text>]` | Writes a backup into the backup folder. |
+| `restore --at-backup-schema <file name>` | Restores a backup and leaves the database at the backup's schema, to go back to an older version. |
 
 Run them like this:
 
@@ -172,7 +174,9 @@ Write an `<account>` in one of these ways. The prefix is required.
 | `gitlab-id:<n>` | The GitLab account with GitLab user ID `n` (shown on the user's GitLab profile). |
 | `id:<n>` | The account with Scanopsis user ID `n`, as in `GET /api/v1/users`. |
 
-The commands need only the database URL, which the container already has. The
+The commands need only the database URL, which the container already has;
+`backup` and `restore` also use the secret key and the backup folder, which
+the container has too. The
 server must have started once, so the tables exist. Exit status: 0 on
 success, 1 on failure, 2 on a usage error. Every command is recorded in the
 audit log with the actor `cli`. Built-in help:
@@ -649,6 +653,45 @@ run carries on.
 A run that deleted anything also writes the audit event **Old data deleted**
 (`retention.deleted`, actor `retention`) with the counts. Filter the **Audit
 log** page by it to see the history.
+
+### Back up and go back from the command line
+
+Two commands do what the Backups page does, for scripts and for going back to
+an older version when the web interface is not running.
+
+```sh
+docker compose exec scanopsis /scanopsis admin backup --note "before upgrade"
+```
+
+It writes a backup like **Back up now** and prints one line, with the name of
+the file in the backup folder:
+
+```text
+Backup written: scanopsis-backup-20261201T044810Z-manual-m52n8j.tar.gz
+```
+
+The note is optional and is shown on the Backups page. The audit log records
+the backup as **Backup created** with the actor `cli`.
+
+```sh
+docker compose stop scanopsis
+docker compose run --rm --no-deps scanopsis /scanopsis admin restore --at-backup-schema scanopsis-backup-20261201T044810Z-manual-m52n8j.tar.gz
+```
+
+This replaces all data with the backup and leaves the database at the schema
+of the version that made it, so that version can run on it again. It prints:
+
+```text
+Restored scanopsis-backup-20261201T044810Z-manual-m52n8j.tar.gz (database schema 17).
+```
+
+Use it only to go back to an older version. Scanopsis must be stopped first; if
+it is not, the command changes nothing and prints
+`scanopsis admin: Scanopsis is still running on this database. Stop it with docker compose stop scanopsis, then try again.`
+Give the name of a file in the backup folder, not a path. A normal restore
+stays on the Backups page, and `restore` without `--at-backup-schema` is
+refused. Both commands exit with status 1 and one line starting with
+`scanopsis admin:` when they fail.
 
 ### Export the original report of a scan
 

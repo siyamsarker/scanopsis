@@ -20,9 +20,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/siyamsarker/scanopsis/internal/audit"
 	"github.com/siyamsarker/scanopsis/internal/auth"
+	"github.com/siyamsarker/scanopsis/internal/backup"
 	"github.com/siyamsarker/scanopsis/internal/config"
 	"github.com/siyamsarker/scanopsis/internal/ingest"
 	"github.com/siyamsarker/scanopsis/internal/settings"
@@ -33,7 +35,7 @@ const adminUsage = `Usage: scanopsis admin <command>
 
 Administration commands that run on the server, against the database. They
 read only SCANOPSIS_DATABASE_URL (or SCANOPSIS_DATABASE_URL_FILE) from the
-environment, and the server must have been started once so the schema exists.
+environment, and backup and restore also the secret key and backup folder, and the server must have been started once so the schema exists.
 
 Commands:
   create-user [--role viewer|admin] [--name <name>] [--email <address>] <username>
@@ -75,6 +77,21 @@ Commands:
       retention 30 days after the scan unless the scan is current; the
       command then fails. In the container:
       docker compose exec scanopsis /scanopsis admin export-report 42 > report.json
+
+  backup [--note <text>]
+      Write a backup into the backup folder, the same as Back up now on the
+      Backups page, and print "Backup written: <file name>". The note says
+      why it was made. It needs SCANOPSIS_SECRET_KEY (or _FILE) and uses
+      SCANOPSIS_BACKUP_DIR, as the server does.
+
+  restore --at-backup-schema <file name>
+      Replace all data with a backup from the backup folder and leave the
+      database at the schema version of the backup, so the version that made
+      it can run again. It is for going back to an older version; a normal
+      restore is on the Backups page. Scanopsis must be stopped first:
+      docker compose stop scanopsis. The file name is a name in the backup
+      folder, not a path. It prints "Restored <file name> (database schema
+      <n>)."
 
 --force (disable-user and delete-user only) makes the change even for the
 last enabled administrator or the last one who can sign in, for example to
@@ -120,7 +137,11 @@ type adminBackend struct {
 	deleteUser  func(ctx context.Context, id int64, force *store.Forced) (store.User, error)
 	// createLocal creates a local account (store.CreateLocalUser).
 	createLocal func(ctx context.Context, arg store.CreateLocalUserParams) (store.User, error)
-	audit       auth.AuditRecorder
+	// takeBackup writes a backup with the note; restoreBackup restores the
+	// backup called name at its own schema and returns that schema version.
+	takeBackup    func(ctx context.Context, note string) (backup.Info, error)
+	restoreBackup func(ctx context.Context, name string) (schema int64, err error)
+	audit         auth.AuditRecorder
 }
 
 // runAdmin runs "scanopsis admin ..." and returns the process exit status.
@@ -137,6 +158,7 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 
 	// Check the arguments before touching the database.
 	var err error
+	var needsBackup bool
 	var exec func(context.Context, *adminBackend, io.Writer) error
 	switch cmd, rest := args[0], args[1:]; cmd {
 	case "create-user":
@@ -197,6 +219,24 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 		exec = func(ctx context.Context, b *adminBackend, out io.Writer) error {
 			return b.exportReport(ctx, id, out)
 		}
+	case "backup":
+		note, msg := parseBackup(rest)
+		if msg != "" {
+			return usageError(stderr, msg)
+		}
+		needsBackup = true
+		exec = func(ctx context.Context, b *adminBackend, out io.Writer) error {
+			return b.backup(ctx, note, out)
+		}
+	case "restore":
+		name, msg := parseRestore(rest)
+		if msg != "" {
+			return usageError(stderr, msg)
+		}
+		needsBackup = true
+		exec = func(ctx context.Context, b *adminBackend, out io.Writer) error {
+			return b.restore(ctx, name, out)
+		}
 	default:
 		return usageError(stderr, fmt.Sprintf("unknown command %q.", args[0]))
 	}
@@ -205,6 +245,13 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "scanopsis admin: %v\n", err)
 		return 1
+	}
+	var bcfg config.BackupConfig
+	if needsBackup {
+		if bcfg, err = config.Backup(getenv, os.ReadFile); err != nil {
+			_, _ = fmt.Fprintf(stderr, "scanopsis admin: %v\n", err)
+			return 1
+		}
 	}
 	openCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -238,6 +285,9 @@ func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 		},
 		rawReport: q.ScanRawReport,
 		audit:     audit.New(q, slog.New(slog.NewTextHandler(stderr, nil))),
+	}
+	if needsBackup {
+		b.takeBackup, b.restoreBackup = backupFuncs(pool, bcfg)
 	}
 	if err := exec(ctx, b, stdout); err != nil {
 		_, _ = fmt.Fprintf(stderr, "scanopsis admin: %s\n", describeAdminError(err))
@@ -668,4 +718,130 @@ func ambiguous(ref accountRef, users []store.User) error {
 		fmt.Fprintf(&b, "\n  %s (%s, GitLab %s%s)", alt, accountName(u), u.GitlabIssuer.String, waiting)
 	}
 	return errors.New(b.String())
+}
+
+// parseBackup reads the arguments of "backup": an optional --note with its
+// text. It returns a usage message when they are wrong.
+func parseBackup(args []string) (note string, msg string) {
+	seen := false
+	for i := 0; i < len(args); i++ {
+		if args[i] != "--note" {
+			if f := unknownFlag(args[i : i+1]); f != "" {
+				return "", fmt.Sprintf("unknown flag %q for backup; it accepts only --note <text>.", f)
+			}
+			return "", "backup takes no argument except --note <text>."
+		}
+		if seen {
+			return "", "--note can be given only once."
+		}
+		if i+1 >= len(args) {
+			return "", "--note needs a value: the reason for the backup."
+		}
+		seen = true
+		note = args[i+1]
+		i++
+	}
+	return note, ""
+}
+
+// parseRestore reads the arguments of "restore": --at-backup-schema and the
+// name of a file in the backup folder.
+func parseRestore(args []string) (name string, msg string) {
+	atSchema := false
+	var names []string
+	for _, a := range args {
+		switch {
+		case a == "--at-backup-schema":
+			atSchema = true
+		case unknownFlag([]string{a}) != "":
+			return "", fmt.Sprintf("unknown flag %q for restore; it accepts only --at-backup-schema.", a)
+		default:
+			names = append(names, a)
+		}
+	}
+	switch {
+	case !atSchema:
+		return "", "restore needs --at-backup-schema. It is for going back to an older version; restore a backup normally on the Backups page."
+	case len(names) != 1:
+		return "", "restore --at-backup-schema needs exactly one argument: the file name of a backup in the backup folder."
+	case names[0] == "" || names[0] == "." || names[0] == ".." || strings.ContainsAny(names[0], `/\`):
+		return "", "the backup must be given as a name in the backup folder, such as scanopsis-backup-20261201T120000Z-manual-abc123.tar.gz, not as a path."
+	}
+	return names[0], ""
+}
+
+// backupFuncs returns the backup and restore operations on pool, built as
+// the server builds its backup folder and dumper.
+func backupFuncs(pool *pgxpool.Pool, cfg config.BackupConfig) (
+	take func(context.Context, string) (backup.Info, error),
+	restore func(context.Context, string) (int64, error),
+) {
+	open := func() (*backup.Dir, string, []byte, error) {
+		fingerprint, signingKey, err := backupKeys(cfg.SecretKey)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		dir, err := backup.OpenDir(cfg.BackupDir, fingerprint)
+		return dir, fingerprint, signingKey, err
+	}
+	take = func(ctx context.Context, note string) (backup.Info, error) {
+		dir, fingerprint, signingKey, err := open()
+		if err != nil {
+			return backup.Info{}, err
+		}
+		return newDumper(pool, dir, fingerprint, signingKey).DumpWithNote(ctx, backup.KindManual, actorCLI, note, nil)
+	}
+	restore = func(ctx context.Context, name string) (int64, error) {
+		dir, fingerprint, signingKey, err := open()
+		if err != nil {
+			return 0, err
+		}
+		path, err := dir.Path(name)
+		if err != nil {
+			return 0, err
+		}
+		f, err := os.Open(path) //nolint:gosec // Dir.Path accepts only backup file names
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return 0, fmt.Errorf("there is no backup called %s in the backup folder %s", name, cfg.BackupDir)
+		case err != nil:
+			return 0, err
+		}
+		m, err := backup.ReadManifest(f)
+		_ = f.Close()
+		if err != nil {
+			return 0, fmt.Errorf("read %s: %w", name, err)
+		}
+		err = backup.Restore(ctx, pool, path, backup.RestoreOptions{
+			AtBackupSchema: true, Actor: actorCLI,
+			KeyFingerprint: fingerprint, SigningKey: signingKey,
+		})
+		return m.Schema, err
+	}
+	return take, restore
+}
+
+// backup writes a backup and records it in the audit log like Back up now.
+func (b *adminBackend) backup(ctx context.Context, note string, stdout io.Writer) error {
+	info, err := b.takeBackup(ctx, note)
+	if err != nil {
+		return err
+	}
+	b.audit.Record(context.WithoutCancel(ctx), actorCLI, audit.ActionBackupCreated, map[string]any{"name": info.Name, "kind": info.Kind, "size": info.Size})
+	_, err = fmt.Fprintf(stdout, "Backup written: %s\n", info.Name)
+	return err
+}
+
+// restore restores the backup called name at its own schema. The restore
+// records itself in the audit log.
+func (b *adminBackend) restore(ctx context.Context, name string, stdout io.Writer) error {
+	schema, err := b.restoreBackup(ctx, name)
+	if errors.Is(err, backup.ErrServerRunning) {
+		return errors.New("Scanopsis is still running on this database. Stop it with docker compose stop scanopsis, then try again.") //nolint:staticcheck // ST1005: shown to the operator as a sentence
+	}
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "Restored %s (database schema %d).\n", name, schema)
+	return err
 }

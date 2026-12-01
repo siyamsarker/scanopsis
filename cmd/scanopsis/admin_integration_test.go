@@ -9,11 +9,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -591,5 +593,97 @@ func TestIntegrationAdminCreateUser(t *testing.T) {
 	}
 	if code, out, _ := e.run("create-user", "bob"); code != 0 || !strings.Contains(out, "created as a viewer") {
 		t.Fatalf("viewer: code %d stdout %q", code, out)
+	}
+}
+
+// backupEnv adds the backup folder and the secret key to the environment.
+func (e *adminEnv) backupEnv(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	e.env["SCANOPSIS_BACKUP_DIR"] = dir
+	e.env["SCANOPSIS_SECRET_KEY"] = base64.StdEncoding.EncodeToString(restoreTestKey)
+	return dir
+}
+
+func TestIntegrationAdminBackupAndRestore(t *testing.T) {
+	e := newAdminEnv(t)
+	dir := e.backupEnv(t)
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `INSERT INTO settings (key, value, source, updated_by) VALUES ('example.marker', '"before"', 'ui', 'test')`); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errs := e.run("backup", "--note", "before upgrade")
+	m := regexp.MustCompile(`^Backup written: (scanopsis-backup-\S+-manual-\S+\.tar\.gz)\n$`).FindStringSubmatch(out)
+	if code != 0 || errs != "" || m == nil {
+		t.Fatalf("backup: code %d stdout %q stderr %q", code, out, errs)
+	}
+	name := m[1]
+	if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM audit_log WHERE action = 'backup.created' AND actor = 'cli'`); n != 1 {
+		t.Errorf("%d backup.created entries with actor cli, want 1", n)
+	}
+	t.Logf("backup output: %q", out)
+
+	if _, err := e.pool.Exec(ctx, `UPDATE settings SET value = '"after"' WHERE key = 'example.marker'`); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs = e.run("restore", "--at-backup-schema", name)
+	want := fmt.Sprintf("Restored %s (database schema %d).\n", name, store.LatestVersion())
+	if code != 0 || errs != "" || out != want {
+		t.Fatalf("restore: code %d stdout %q stderr %q, want %q", code, out, errs, want)
+	}
+	t.Logf("restore output: %q", out)
+	var v string
+	if err := e.pool.QueryRow(ctx, `SELECT value::text FROM settings WHERE key = 'example.marker'`).Scan(&v); err != nil || v != `"before"` {
+		t.Errorf("marker after restore %q, %v", v, err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM audit_log WHERE action = 'backup.restored' AND actor = 'cli'`); n != 1 {
+		t.Errorf("%d backup.restored entries with actor cli, want 1", n)
+	}
+}
+
+func TestIntegrationAdminRestoreRefusedWhileServerRuns(t *testing.T) {
+	e := newAdminEnv(t)
+	e.backupEnv(t)
+	code, out, _ := e.run("backup")
+	m := regexp.MustCompile(`^Backup written: (\S+)\n$`).FindStringSubmatch(out)
+	if code != 0 || m == nil {
+		t.Fatalf("backup: %d %q", code, out)
+	}
+	// A connection named like the server's marks a running server.
+	srv, err := store.OpenAs(context.Background(), e.env["SCANOPSIS_DATABASE_URL"], store.ApplicationServer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	code, out, errs := e.run("restore", "--at-backup-schema", m[1])
+	const want = "scanopsis admin: Scanopsis is still running on this database. Stop it with docker compose stop scanopsis, then try again.\n"
+	if code != 1 || out != "" || errs != want {
+		t.Fatalf("code %d stdout %q stderr %q", code, out, errs)
+	}
+	t.Logf("refusal output: %q", errs)
+}
+
+func TestIntegrationAdminBackupFailures(t *testing.T) {
+	e := newAdminEnv(t)
+	dir := e.backupEnv(t)
+	_, out, errs := e.run("restore", "--at-backup-schema", "scanopsis-backup-20261201T000000Z-manual-abc123.tar.gz")
+	if out != "" || !strings.HasPrefix(errs, "scanopsis admin: ") || strings.Count(errs, "\n") != 1 {
+		t.Errorf("missing file: %q %q", out, errs)
+	}
+	e.env["SCANOPSIS_BACKUP_DIR"] = filepath.Join(dir, "missing")
+	code, out, errs := e.run("backup")
+	if code != 1 || out != "" || !strings.HasPrefix(errs, "scanopsis admin: ") {
+		t.Errorf("missing folder: %d %q %q", code, out, errs)
+	}
+	t.Logf("missing folder: %q", errs)
+	delete(e.env, "SCANOPSIS_SECRET_KEY")
+	e.env["SCANOPSIS_BACKUP_DIR"] = dir
+	code, _, errs = e.run("backup")
+	if code != 1 || !strings.Contains(errs, "SCANOPSIS_SECRET_KEY") {
+		t.Errorf("no key: %d %q", code, errs)
 	}
 }
