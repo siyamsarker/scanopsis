@@ -104,6 +104,7 @@ function setting(key: string, type: Setting['type'], value: Setting['value']): S
     is_set: true,
     env_var: '',
     description: '',
+    locked: false,
     updated_by: null,
     updated_at: null,
   };

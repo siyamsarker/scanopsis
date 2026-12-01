@@ -152,7 +152,8 @@ secrets:
     file: ./secrets/postgres_password
 
 networks:
-  # The published port and the outgoing connections to GitLab and SonarQube.
+  # The published port and the outgoing connections to GitLab, SonarQube and
+  # GitHub (the update check).
   frontend:
   backend:
     internal: true

@@ -48,6 +48,7 @@ import (
 	"github.com/siyamsarker/scanopsis/internal/settings"
 	"github.com/siyamsarker/scanopsis/internal/sonar"
 	"github.com/siyamsarker/scanopsis/internal/store"
+	"github.com/siyamsarker/scanopsis/internal/updates"
 	"github.com/siyamsarker/scanopsis/web"
 )
 
@@ -217,6 +218,10 @@ func serveApp(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	}
 	notEnabledLocal := httpapi.NotEnabled("Local sign-in")
 
+	// The check for new versions reads its setting before every check, so
+	// turning it on or off on the Settings page applies without a restart.
+	updateCheck := updates.New(httpClient, version, func() bool { return conf.Current().UpdateCheckEnabled }, log)
+
 	// The readiness probe uses a connection of its own: a pool saturated by
 	// requests must not make a healthy server report "not ready".
 	probe := store.NewProbe(pool)
@@ -258,6 +263,7 @@ func serveApp(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		MySessionEnd:         mySessions.EndHandler(),
 		SettingsList:         conf.ListHandler(),
 		SettingsUpdate:       conf.UpdateHandler(),
+		Updates:              updateCheck.Status,
 		Build:                httpapi.BuildInfo{Version: version, Commit: resolveCommit(), Go: runtime.Version()},
 		Secure:               cfg.Secure(),
 	}
@@ -318,6 +324,7 @@ func serveApp(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	go sonarQube.Run(ctx)
 	go retention.New(pool, conf, log).Run(ctx)
 	go backups.Run(ctx)
+	go updateCheck.Run(ctx)
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.ListenAddr)
@@ -506,9 +513,10 @@ func removeExpiredSessions(ctx context.Context, s expiredSessionRemover, log *sl
 	}
 }
 
-// newHTTPClient returns the client for outgoing calls to GitLab and to
-// SonarQube. It trusts the system roots plus, if set, the PEM bundle in
-// caFile. TLS verification is never disabled.
+// newHTTPClient returns the client for outgoing calls to GitLab, to
+// SonarQube and to GitHub for the check for new versions. It trusts the
+// system roots plus, if set, the PEM bundle in caFile. TLS verification is
+// never disabled.
 func newHTTPClient(caFile string) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if caFile != "" {

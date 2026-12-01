@@ -490,6 +490,30 @@ export interface paths {
         patch: operations["updateSettings"];
         trace?: never;
     };
+    "/api/v1/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether a newer version of Scanopsis exists (admin only).
+         * @description The server asks the GitHub API once a day, a minute after it starts,
+         *     for the release branches of siyamsarker/scanopsis, while the setting
+         *     updates.check_enabled is on. This endpoint reports the result of the
+         *     last check; it sends no request itself. A development build never
+         *     reports an update as available.
+         */
+        get: operations["getUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ingest/trivy": {
         parameters: {
             query?: never;
@@ -1929,6 +1953,8 @@ export interface components {
             /** @description Environment variable that seeds this setting. */
             env_var: string;
             description: string;
+            /** @description The environment turns the setting off whatever is saved (SCANOPSIS_UPDATE_CHECK_ENABLED=false); it cannot be turned on. False for every other setting. */
+            locked: boolean;
             updated_by?: string | null;
             /** Format: date-time */
             updated_at?: string | null;
@@ -1938,6 +1964,39 @@ export interface components {
         };
         SettingUpdate: {
             [key: string]: null | string | boolean | number | string[];
+        };
+        UpdateStatus: {
+            /** @description Whether the daily check is on. While it is off, only current is set. */
+            enabled: boolean;
+            /**
+             * @description The running version without the leading v.
+             * @example 0.5.0
+             */
+            current: string;
+            /**
+             * @description The newest release; empty before a check succeeded.
+             * @example 0.6.0
+             */
+            latest: string;
+            /** @description Whether latest is newer than current. Never true for a development build. */
+            available: boolean;
+            /**
+             * Format: date-time
+             * @description When the last check that succeeded ran.
+             */
+            checked_at: string | null;
+            /** @description Set while the last check failed: Could not check for new versions. */
+            error: string;
+            /**
+             * @description The upgrade notes from current to latest; empty unless available.
+             * @example https://github.com/siyamsarker/scanopsis/blob/release/0.6.0/docs/versions.md#from-050
+             */
+            notes_url: string;
+            /**
+             * @description The command that upgrades to latest; empty unless available.
+             * @example ./scripts/upgrade.sh 0.6.0
+             */
+            command: string;
         };
         SettingsError: {
             error: {
@@ -3274,6 +3333,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsError"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Busy"];
+        };
+    };
+    getUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the last check found. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

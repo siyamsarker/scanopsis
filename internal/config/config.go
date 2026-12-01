@@ -374,6 +374,9 @@ func (l *loader) seeds(m map[string]any) {
 	if n, ok := l.integer("RETENTION_DAYS", 7, 3650); ok {
 		m["retention.days"] = n
 	}
+	if l.str("UPDATE_CHECK_ENABLED", "") != "" {
+		m["updates.check_enabled"] = l.boolean("UPDATE_CHECK_ENABLED", true)
+	}
 
 	// The GitLab URL alone is enough to verify CI job tokens; GitLab sign-in
 	// additionally needs the client ID and secret, both or neither.

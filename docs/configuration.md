@@ -16,8 +16,9 @@ reads them once at start, so restart the container after a change
 
 **Runtime settings** configure what administrators change while the server
 runs: GitLab sign-in, local sign-in, session timeouts, scan uploads,
-SonarQube and data retention. You change them on the **Settings** page, which
-only administrators see. A change applies without a restart.
+SonarQube, data retention and the update check. You change them on the
+**Settings** page, which only administrators see. A change applies without a
+restart.
 
 Every runtime setting also has an environment variable, but that variable
 only **seeds** it:
@@ -30,6 +31,10 @@ only **seeds** it:
 4. **Reset to environment or default**, then **Save changes**, deletes the
    saved value. The setting falls back to the variable if it is set, else to
    the default.
+
+One variable does more than seed: `SCANOPSIS_UPDATE_CHECK_ENABLED=false`
+turns the update check off whatever is saved. See
+[update check](#update-check).
 
 Changes collect in a bar at the foot of the page, which counts them and offers
 **Discard** and **Save changes**. Nothing applies until you save.
@@ -159,6 +164,23 @@ The [SonarQube guide](integrations/sonarqube.md) shows how to connect it.
 | `retention.days` | `SCANOPSIS_RETENTION_DAYS` | `90` | How many days scan history, SonarQube analyses and SonarQube deliveries are kept: a whole number from `7` to `3650`. The latest scans of the branch a service's dashboards show and of protected branches and tags, and the latest analysis of every service, are kept however old they are. |
 
 The [operations guide](operations.md) explains data retention in full.
+
+### Update check
+
+| Key | Seeding variable | Default | What it does |
+| --- | --- | --- | --- |
+| `updates.check_enabled` | `SCANOPSIS_UPDATE_CHECK_ENABLED` | `true` | Whether Scanopsis asks GitHub once a day whether a newer version exists: a minute after it starts, then every 24 hours. Administrators read the result from `GET /api/v1/updates`. A development build never reports a newer version. In the environment, write `true` or `false` (`1` and `0` work too). |
+
+`SCANOPSIS_UPDATE_CHECK_ENABLED=false` turns the check off for good. While the
+variable says `false`, the check is off whatever is saved, and saving the
+setting as on is refused with "Turned off by
+SCANOPSIS_UPDATE_CHECK_ENABLED=false on the server." The settings API reports
+the setting with `"locked": true`. The variable itself is never saved. To let
+administrators decide again, remove the variable and run
+`docker compose up -d`: the saved value applies, else the default, on. Set to
+`true`, or not set, the variable seeds the setting like any other.
+
+The [security guide](security.md#the-update-check) says what the check sends.
 
 ### Backups
 

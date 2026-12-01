@@ -400,3 +400,26 @@ func TestBackup(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateCheckSeed(t *testing.T) {
+	seeds := func(v string) (map[string]any, error) {
+		return Seeds(func(k string) string {
+			if k == "SCANOPSIS_UPDATE_CHECK_ENABLED" {
+				return v
+			}
+			return ""
+		}, func(string) ([]byte, error) { return nil, fs.ErrNotExist })
+	}
+	for v, want := range map[string]any{"false": false, " TRUE ": true, "0": false} {
+		got, err := seeds(v)
+		if err != nil || !reflect.DeepEqual(got, map[string]any{"updates.check_enabled": want}) {
+			t.Errorf("%q: %v, %v", v, got, err)
+		}
+	}
+	if got, err := seeds(""); err != nil || len(got) != 0 {
+		t.Errorf("unset: %v, %v", got, err)
+	}
+	if _, err := seeds("never"); err == nil || !strings.Contains(err.Error(), `SCANOPSIS_UPDATE_CHECK_ENABLED must be true or false, got "never"`) {
+		t.Errorf("bad value: %v", err)
+	}
+}

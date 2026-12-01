@@ -57,6 +57,10 @@ type Snapshot struct {
 	// RetentionDays is how many days scan history is kept.
 	RetentionDays int
 
+	// UpdateCheckEnabled lets the server ask GitHub once a day whether a
+	// newer version exists.
+	UpdateCheckEnabled bool
+
 	// BackupScheduleEnabled turns scheduled backups on.
 	BackupScheduleEnabled bool
 	// BackupScheduleTimes are the times of day of scheduled backups, sorted
@@ -103,6 +107,9 @@ type entry struct {
 	updatedBy string
 	updatedAt time.Time
 	stored    bool // backed by a database row
+	// locked is set when the environment turns the setting off for good
+	// (Definition.EnvFalseIsFinal); the value is then false.
+	locked bool
 }
 
 // state is immutable once published.
@@ -166,7 +173,9 @@ func New(ctx context.Context, st Store, tx func(ctx context.Context, fn func(Sto
 	seeded := false
 	for _, d := range Definitions { // deterministic order
 		v, ok := s.seeds[d.Key]
-		if _, have := stored[d.Key]; !ok || have {
+		// A variable that turns a setting off for good is not a saved
+		// choice: removing it brings back the saved value or the default.
+		if _, have := stored[d.Key]; !ok || have || s.lockedOff(d) {
 			continue
 		}
 		p, err := s.encode(d, v)
@@ -295,7 +304,17 @@ func (s *Service) build(stored map[string]entry) *state {
 	return &state{entries: entries, snap: snapshotOf(entries)}
 }
 
+// lockedOff reports whether the environment turns the setting off whatever
+// is saved.
+func (s *Service) lockedOff(d Definition) bool {
+	return d.EnvFalseIsFinal && s.seeds[d.Key] == false
+}
+
 func (s *Service) effective(d Definition, stored map[string]entry) entry {
+	if s.lockedOff(d) {
+		_, have := stored[d.Key]
+		return entry{value: false, source: SourceEnv, stored: have, locked: true}
+	}
 	if e, ok := stored[d.Key]; ok {
 		return e
 	}
@@ -333,6 +352,7 @@ func snapshotOf(e map[string]entry) Snapshot {
 		IngestAllowedNamespaces: e[KeyIngestAllowedNamespaces].value.([]string),
 		IngestProtectedRefsOnly: e[KeyIngestProtectedRefsOnly].value.(bool),
 		RetentionDays:           e[KeyRetentionDays].value.(int),
+		UpdateCheckEnabled:      e[KeyUpdateCheckEnabled].value.(bool),
 
 		BackupScheduleEnabled: e[KeyBackupScheduleEnabled].value.(bool),
 		BackupScheduleTimes:   e[KeyBackupScheduleTimes].value.([]string),
@@ -552,6 +572,10 @@ func (s *Service) plan(cur *state, patch map[string]any, actor string, now time.
 		v, err := coerce(d, raw)
 		if err != nil {
 			fields[key] = err.Error()
+			continue
+		}
+		if v == true && s.lockedOff(d) {
+			fields[key] = fmt.Sprintf("Turned off by %s=false on the server.", d.EnvVar)
 			continue
 		}
 		changes = append(changes, change{key: key, entry: entry{value: v, source: SourceUI, updatedBy: actor, updatedAt: now, stored: true}})

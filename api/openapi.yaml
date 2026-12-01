@@ -574,6 +574,26 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
 
         "503": { $ref: "#/components/responses/Busy" }
+  /api/v1/updates:
+    get:
+      tags: [settings]
+      summary: Whether a newer version of Scanopsis exists (admin only).
+      description: |
+        The server asks the GitHub API once a day, a minute after it starts,
+        for the release branches of siyamsarker/scanopsis, while the setting
+        updates.check_enabled is on. This endpoint reports the result of the
+        last check; it sends no request itself. A development build never
+        reports an update as available.
+      operationId: getUpdates
+      responses:
+        "200":
+          description: What the last check found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpdateStatus" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Busy" }
   /api/v1/ingest/trivy:
     post:
       tags: [ingest]
@@ -2092,7 +2112,7 @@ components:
         new_password: { type: string, minLength: 12, maxLength: 1024 }
     Setting:
       type: object
-      required: [key, type, secret, source, value, is_set, env_var, description]
+      required: [key, type, secret, source, value, is_set, env_var, description, locked]
       properties:
         key: { type: string, example: gitlab.allowed_groups }
         type: { type: string, enum: [string, url, boolean, duration, string_list, integer] }
@@ -2109,6 +2129,12 @@ components:
         is_set: { type: boolean, description: "For secrets, whether a value exists." }
         env_var: { type: string, description: Environment variable that seeds this setting. }
         description: { type: string }
+        locked:
+          type: boolean
+          description: >-
+            The environment turns the setting off whatever is saved
+            (SCANOPSIS_UPDATE_CHECK_ENABLED=false); it cannot be turned on.
+            False for every other setting.
         updated_by: { type: [string, "null"] }
         updated_at: { type: [string, "null"], format: date-time }
     SettingList:
@@ -2127,6 +2153,26 @@ components:
           - { type: boolean }
           - { type: integer }
           - { type: array, items: { type: string } }
+    UpdateStatus:
+      type: object
+      required: [enabled, current, latest, available, checked_at, error, notes_url, command]
+      properties:
+        enabled: { type: boolean, description: "Whether the daily check is on. While it is off, only current is set." }
+        current: { type: string, example: "0.5.0", description: "The running version without the leading v." }
+        latest: { type: string, example: "0.6.0", description: "The newest release; empty before a check succeeded." }
+        available: { type: boolean, description: "Whether latest is newer than current. Never true for a development build." }
+        checked_at: { type: [string, "null"], format: date-time, description: "When the last check that succeeded ran." }
+        error:
+          type: string
+          description: "Set while the last check failed: Could not check for new versions."
+        notes_url:
+          type: string
+          description: The upgrade notes from current to latest; empty unless available.
+          example: https://github.com/siyamsarker/scanopsis/blob/release/0.6.0/docs/versions.md#from-050
+        command:
+          type: string
+          description: The command that upgrades to latest; empty unless available.
+          example: ./scripts/upgrade.sh 0.6.0
     SettingsError:
       type: object
       required: [error]

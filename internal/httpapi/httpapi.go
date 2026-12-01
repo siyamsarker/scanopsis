@@ -16,6 +16,7 @@ import (
 
 	"github.com/siyamsarker/scanopsis/internal/auth"
 	"github.com/siyamsarker/scanopsis/internal/store"
+	"github.com/siyamsarker/scanopsis/internal/updates"
 )
 
 // Authenticator resolves and ends sessions. *auth.Sessions implements it.
@@ -99,6 +100,9 @@ type Deps struct {
 	MySessionEnd        http.Handler
 	SettingsList        http.Handler
 	SettingsUpdate      http.Handler
+	// Updates reports what the check for new versions found; nil answers
+	// GET /api/v1/updates with 404 not_enabled.
+	Updates func() updates.Status
 
 	// Features maps OpenAPI operation IDs (for example "ingestTrivy",
 	// "getPortfolio") to the handlers of the scan and SonarQube endpoints.
@@ -174,6 +178,7 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/auth/mfa/enrollment/confirm", s.requireFirstFactor(s.optional(s.MFAConfirmEnrollment, "Two-factor authentication"))},
 		{"GET", "/api/v1/settings", s.requireAdmin(s.optional(s.SettingsList, "Settings"))},
 		{"PATCH", "/api/v1/settings", s.requireAdmin(s.optional(s.SettingsUpdate, "Settings"))},
+		{"GET", "/api/v1/updates", s.requireAdmin(http.HandlerFunc(s.updates))},
 
 		// Uploads and webhooks authenticate themselves (CI ID token, HMAC).
 		{"POST", "/api/v1/ingest/trivy", s.feature("ingestTrivy")},

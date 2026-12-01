@@ -52,6 +52,8 @@ const (
 	KeyIngestProtectedRefsOnly = "ingest.protected_refs_only"
 	KeyRetentionDays           = "retention.days"
 
+	KeyUpdateCheckEnabled = "updates.check_enabled"
+
 	KeyBackupScheduleEnabled = "backup.schedule_enabled"
 	KeyBackupScheduleTimes   = "backup.schedule_times"
 	KeyBackupTimeZone        = "backup.time_zone"
@@ -94,6 +96,10 @@ type Definition struct {
 	Default any
 	// Min and Max bound an integer setting, inclusive.
 	Min, Max int
+	// EnvFalseIsFinal makes EnvVar=false turn a boolean setting off whatever
+	// is saved: the setting is reported locked and cannot be turned on. Set
+	// to true or unset, the variable seeds the setting as usual.
+	EnvFalseIsFinal bool
 }
 
 // Definitions lists every setting in display order.
@@ -130,6 +136,8 @@ var Definitions = []Definition{
 		Description: "Accept scan reports only from pipelines on protected branches and tags."},
 	{Key: KeyRetentionDays, EnvVar: "SCANOPSIS_RETENTION_DAYS", Type: TypeInteger, Default: DefaultRetentionDays, Min: MinRetentionDays, Max: MaxRetentionDays,
 		Description: "How many days scan history is kept, from 7 to 3650. The latest scans of the branch a dashboard shows and of protected branches and tags are always kept, however old."},
+	{Key: KeyUpdateCheckEnabled, EnvVar: "SCANOPSIS_UPDATE_CHECK_ENABLED", Type: TypeBoolean, Default: true, EnvFalseIsFinal: true,
+		Description: "Whether Scanopsis asks GitHub once a day whether a newer version exists. SCANOPSIS_UPDATE_CHECK_ENABLED=false turns it off for good."},
 	// The backup settings belong to this server rather than to the data:
 	// a restore keeps them. They are edited on the Backups page and have no
 	// environment variable.

@@ -18,6 +18,7 @@ import (
 
 	"github.com/siyamsarker/scanopsis/internal/auth"
 	"github.com/siyamsarker/scanopsis/internal/store"
+	"github.com/siyamsarker/scanopsis/internal/updates"
 )
 
 // principals of the RBAC matrix, in column order.
@@ -69,6 +70,8 @@ var rbacRoutes = []struct {
 		"401:unauthenticated", "403:mfa_enrollment_required", "403:mfa_required", "403:password_change_required", "403:forbidden", "204"}},
 	{"PATCH", "/api/v1/settings", "{}", [6]string{
 		"401:unauthenticated", "403:mfa_enrollment_required", "403:mfa_required", "403:password_change_required", "403:forbidden", "204"}},
+	{"GET", "/api/v1/updates", "", [6]string{
+		"401:unauthenticated", "403:mfa_enrollment_required", "403:mfa_required", "403:password_change_required", "403:forbidden", "200"}},
 	{"POST", "/api/v1/ingest/trivy", "", [6]string{"204", "204", "204", "204", "204", "204"}},
 	{"POST", "/api/v1/hooks/sonarqube", "", [6]string{"204", "204", "204", "204", "204", "204"}},
 	{"GET", "/api/v1/portfolio", "", [6]string{"401:unauthenticated", "403:mfa_enrollment_required", "403:mfa_required", "403:password_change_required", "204", "204"}},
@@ -124,6 +127,7 @@ func TestRBACMatrix(t *testing.T) {
 					d.Setup, d.MFAVerify, d.MFAStartEnrollment, d.MFAConfirmEnrollment = ok, ok, ok, ok
 					d.PasswordChange, d.SettingsList, d.SettingsUpdate = ok, ok, ok
 					d.MySessionsList, d.MySessionsEndOthers, d.MySessionEnd = ok, ok, ok
+					d.Updates = func() updates.Status { return updates.Status{} }
 					d.Features = map[string]http.Handler{}
 					for _, id := range featureIDs {
 						d.Features[id] = ok

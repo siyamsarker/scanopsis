@@ -24,6 +24,7 @@ type settingJSON struct {
 	IsSet       bool       `json:"is_set"`
 	EnvVar      string     `json:"env_var"`
 	Description string     `json:"description"`
+	Locked      bool       `json:"locked"`
 	UpdatedBy   *string    `json:"updated_by"`
 	UpdatedAt   *time.Time `json:"updated_at"`
 }
@@ -56,7 +57,7 @@ func (s *Service) list() listJSON {
 		e := st.entries[d.Key]
 		item := settingJSON{
 			Key: d.Key, Type: d.Type, Secret: d.Secret, Source: e.source,
-			EnvVar: d.EnvVar, Description: d.Description,
+			EnvVar: d.EnvVar, Description: d.Description, Locked: e.locked,
 		}
 		switch v := e.value.(type) {
 		case string:
@@ -69,7 +70,9 @@ func (s *Service) list() listJSON {
 		if !d.Secret {
 			item.Value = e.value
 		}
-		if e.stored {
+		// A locked value comes from the environment, not from whoever saved
+		// the row it overrides.
+		if e.stored && !e.locked {
 			by, at := e.updatedBy, e.updatedAt
 			item.UpdatedBy = &by
 			if !at.IsZero() {

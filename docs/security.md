@@ -172,6 +172,27 @@ capabilities, sets `no-new-privileges`, mounts the root file system
 read-only, publishes the port on the loopback interface only, and puts the
 database on a network with no route out.
 
+### The update check
+
+While the setting `updates.check_enabled` is on, which is the default,
+Scanopsis asks GitHub whether a newer version exists: a minute after it
+starts, then every 24 hours. It sends one request, an unauthenticated
+`GET https://api.github.com/repos/siyamsarker/scanopsis/git/matching-refs/heads/release/`
+with the header `Accept: application/vnd.github+json` and the default
+`User-Agent` of Go's HTTP client, such as `Go-http-client/2.0`. It carries no
+token, cookie or data about your installation, its users or its scans. Like
+any request, it shows GitHub the address it comes from: your server's public
+address, or your proxy's. It uses the same certificate checks as the calls to
+GitLab and SonarQube, including `SCANOPSIS_CA_FILE`, and the proxy in the
+standard `HTTPS_PROXY` variable if you set one. Scanopsis reads only the
+release numbers from the answer. A failed check logs a warning, once for a
+run of failures in a row, and changes nothing else.
+
+To turn the check off, switch off `updates.check_enabled` on the Settings
+page. To turn it off for good, so no administrator can turn it on again, set
+`SCANOPSIS_UPDATE_CHECK_ENABLED=false` in `.env` and run
+`docker compose up -d`. See [update check](configuration.md#update-check).
+
 ## Known limits and accepted risks
 
 Each is accepted for the reason given, and each has a way to soften it.
@@ -282,7 +303,9 @@ Go through this when you deploy, and again after each upgrade.
    [check everything after a restore](operations.md#check-everything-after-a-restore).
 7. **Restrict network paths.** Publish the port on loopback only (the Compose
    file does) and let only the proxy reach it. Allow the database port only
-   from Scanopsis, and outgoing connections only to GitLab and SonarQube.
+   from Scanopsis, and outgoing connections only to GitLab, SonarQube and,
+   unless you turned the [update check](#the-update-check) off,
+   `api.github.com`.
 8. **Add rate limits at the proxy and lock the SonarQube webhook to
    SonarQube's address (optional).** You can also hide `/api/v1/version`,
    which tells anyone your version. See

@@ -23,6 +23,7 @@ function setting(overrides: Partial<Setting>): Setting {
     is_set: true,
     env_var: 'SCANOPSIS_X_Y',
     description: 'A setting',
+    locked: false,
     updated_by: null,
     updated_at: null,
     ...overrides,

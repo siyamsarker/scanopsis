@@ -1409,6 +1409,24 @@ Responses:
 | 429 | Too many wrong setup tokens from this address (code too_many_attempts). Retry-After gives seconds. | `application/json` [Error](#error) |
 | 503 | The backup folder cannot be used (code folder_unavailable), the server is busy (code busy), shutting down (code unavailable) or restoring a backup (code restoring). | `application/json` [Error](#error) |
 
+### `GET /api/v1/updates`
+
+Whether a newer version of Scanopsis exists (admin only).
+
+The server asks the GitHub API once a day, a minute after it starts, for the release branches of siyamsarker/scanopsis, while the setting updates.check_enabled is on. This endpoint reports the result of the last check; it sends no request itself. A development build never reports an update as available.
+
+- Operation ID: `getUpdates`
+- Authentication: Session, admin
+
+Responses:
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | What the last check found. | `application/json` [UpdateStatus](#updatestatus) |
+| 401 | No valid session. | `application/json` [Error](#error) |
+| 403 | The signed-in user lacks the required role. | `application/json` [Error](#error) |
+| 503 | The server is serving as many requests as it can and none became free within a few seconds (code busy). Nothing was done; retry after the number of seconds in Retry-After. | `application/json` [Error](#error) |
+
 ### `GET /api/v1/users`
 
 List users (admin only), ordered by id.
@@ -2211,6 +2229,7 @@ Type: object
 | `env_var` | string | yes | Environment variable that seeds this setting. |
 | `is_set` | boolean | yes | For secrets, whether a value exists. |
 | `key` | string | yes |  |
+| `locked` | boolean | yes | The environment turns the setting off whatever is saved (SCANOPSIS_UPDATE_CHECK_ENABLED=false); it cannot be turned on. False for every other setting. |
 | `secret` | boolean | yes |  |
 | `source` | string (one of `default`, `env`, `ui`) | yes |  |
 | `type` | string (one of `string`, `url`, `boolean`, `duration`, `string_list`, `integer`) | yes |  |
@@ -2395,6 +2414,21 @@ Type: object
 | `recent_rejections` | array of object | yes |  |
 | `rejections_24h` | integer | yes | Recorded rejections in the last 24 hours. Rate-limited requests are not recorded and the number of recorded rejections per client address is bounded for rejections before the namespace and protected-ref checks. |
 | `uploads_24h` | integer | yes |  |
+
+### UpdateStatus
+
+Type: object
+
+| Property | Type | Required | Description |
+|---|---|---|---|
+| `available` | boolean | yes | Whether latest is newer than current. Never true for a development build. |
+| `checked_at` | string or null (date-time) | yes | When the last check that succeeded ran. |
+| `command` | string | yes | The command that upgrades to latest; empty unless available. |
+| `current` | string | yes | The running version without the leading v. |
+| `enabled` | boolean | yes | Whether the daily check is on. While it is off, only current is set. |
+| `error` | string | yes | Set while the last check failed: Could not check for new versions. |
+| `latest` | string | yes | The newest release; empty before a check succeeded. |
+| `notes_url` | string | yes | The upgrade notes from current to latest; empty unless available. |
 
 ### UploadError
 

@@ -247,6 +247,18 @@ func TestIntegrationServerSetupAndTwoFactor(t *testing.T) {
 		t.Fatalf("methods = %d %v", code, body)
 	}
 
+	// The check for new versions follows its setting without a restart; a
+	// development build never has an update available.
+	if code, body := c.do("GET", "/api/v1/updates", nil); code != 200 || body["enabled"] != true || body["current"] != "dev" || body["available"] != false {
+		t.Fatalf("updates = %d %v", code, body)
+	}
+	if code, body := c.do("PATCH", "/api/v1/settings", map[string]any{"updates.check_enabled": false}); code != 200 {
+		t.Fatalf("turn the update check off = %d %v", code, body)
+	}
+	if code, body := c.do("GET", "/api/v1/updates", nil); code != 200 || body["enabled"] != false {
+		t.Fatalf("updates after turning the check off = %d %v", code, body)
+	}
+
 	if strings.Contains(logs.String(), "a long enough password") || strings.Contains(logs.String(), secret) {
 		t.Fatal("a password or TOTP secret reached the log")
 	}

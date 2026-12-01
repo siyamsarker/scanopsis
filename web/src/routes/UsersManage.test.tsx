@@ -55,6 +55,7 @@ function api(gitlabURL: string, extra?: Handler): Handler {
             is_set: gitlabURL !== '',
             env_var: 'SCANOPSIS_GITLAB_URL',
             description: 'Base URL of the GitLab instance.',
+            locked: false,
             updated_by: null,
             updated_at: null,
           },

@@ -248,7 +248,7 @@ func TestDefaults(t *testing.T) {
 	e := newEnv(t, nil)
 	want := Snapshot{
 		GitLabAllowedGroups: []string{}, LocalLoginEnabled: true,
-		SessionIdleTimeout: 30 * time.Minute, SessionAbsoluteTimeout: 12 * time.Hour, SonarSyncInterval: 15 * time.Minute, IngestAllowedNamespaces: []string{}, RetentionDays: 90,
+		SessionIdleTimeout: 30 * time.Minute, SessionAbsoluteTimeout: 12 * time.Hour, SonarSyncInterval: 15 * time.Minute, IngestAllowedNamespaces: []string{}, RetentionDays: 90, UpdateCheckEnabled: true,
 		BackupScheduleTimes: []string{"02:00"}, BackupTimeZone: "UTC", BackupKeepDays: 7,
 	}
 	if got := e.svc.Current(); !reflect.DeepEqual(got, want) {
@@ -301,7 +301,7 @@ func TestSeedingFillsOnlyMissingKeys(t *testing.T) {
 	want := Snapshot{
 		GitLabURL: "https://gitlab.example.com", GitLabClientID: "from-ui", GitLabClientSecret: "s3cret-value",
 		GitLabAllowedGroups: []string{"platform", "sec/appsec"}, LocalLoginEnabled: true, GitLabLoginEnabled: true,
-		SessionIdleTimeout: 30 * time.Minute, SessionAbsoluteTimeout: 12 * time.Hour, SonarSyncInterval: 15 * time.Minute, IngestAllowedNamespaces: []string{}, RetentionDays: 90,
+		SessionIdleTimeout: 30 * time.Minute, SessionAbsoluteTimeout: 12 * time.Hour, SonarSyncInterval: 15 * time.Minute, IngestAllowedNamespaces: []string{}, RetentionDays: 90, UpdateCheckEnabled: true,
 		BackupScheduleTimes: []string{"02:00"}, BackupTimeZone: "UTC", BackupKeepDays: 7,
 	}
 	if got := e.svc.Current(); !reflect.DeepEqual(got, want) {
@@ -381,7 +381,7 @@ func TestUpdateAppliesAndAudits(t *testing.T) {
 	want := Snapshot{
 		GitLabURL: "https://gitlab.example.com", GitLabClientID: "cid", GitLabClientSecret: "topsecret-xyz",
 		GitLabAllowedGroups: []string{"a", "b/c"}, LocalLoginEnabled: false, GitLabLoginEnabled: true,
-		SessionIdleTimeout: 90 * time.Minute, SessionAbsoluteTimeout: 36 * time.Hour, SonarSyncInterval: 15 * time.Minute, IngestAllowedNamespaces: []string{}, RetentionDays: 90,
+		SessionIdleTimeout: 90 * time.Minute, SessionAbsoluteTimeout: 36 * time.Hour, SonarSyncInterval: 15 * time.Minute, IngestAllowedNamespaces: []string{}, RetentionDays: 90, UpdateCheckEnabled: true,
 		BackupScheduleTimes: []string{"02:00"}, BackupTimeZone: "UTC", BackupKeepDays: 7,
 	}
 	if cur := e.svc.Current(); !reflect.DeepEqual(cur, want) {
@@ -701,7 +701,7 @@ func TestDefinitions(t *testing.T) {
 	want := []string{"gitlab.url", "gitlab.client_id", "gitlab.client_secret", "gitlab.allowed_groups", "auth.local_login_enabled", "auth.gitlab_login_enabled",
 		"auth.gitlab_signup_enabled", "session.idle_timeout", "session.absolute_timeout",
 		"sonar.url", "sonar.token", "sonar.webhook_secret", "sonar.sync_interval", "ingest.allowed_namespaces", "ingest.protected_refs_only", "retention.days",
-		"backup.schedule_enabled", "backup.schedule_times", "backup.time_zone", "backup.keep_days"}
+		"updates.check_enabled", "backup.schedule_enabled", "backup.schedule_times", "backup.time_zone", "backup.keep_days"}
 	var got []string
 	for _, d := range Definitions {
 		got = append(got, d.Key)
@@ -1606,5 +1606,107 @@ func TestGitLabSignupSwitch(t *testing.T) {
 	want := []map[string]any{{"key": "auth.gitlab_signup_enabled", "from": false, "to": true}}
 	if n := len(e.rec.events); n != 1 || !reflect.DeepEqual(e.rec.events[0].detail["changes"], want) {
 		t.Fatalf("events = %+v", e.rec.events)
+	}
+}
+
+func TestUpdateCheckSetting(t *testing.T) {
+	d := definitionByKey[KeyUpdateCheckEnabled]
+	if d.Type != TypeBoolean || d.Default != true || d.EnvVar != "SCANOPSIS_UPDATE_CHECK_ENABLED" || !d.EnvFalseIsFinal ||
+		d.Description != "Whether Scanopsis asks GitHub once a day whether a newer version exists. SCANOPSIS_UPDATE_CHECK_ENABLED=false turns it off for good." {
+		t.Fatalf("definition = %+v", d)
+	}
+	for _, other := range Definitions {
+		if other.Key != KeyUpdateCheckEnabled && other.EnvFalseIsFinal {
+			t.Errorf("%s: only the update check is turned off for good by its variable", other.Key)
+		}
+	}
+	e := newEnv(t, nil)
+	if !e.svc.Current().UpdateCheckEnabled {
+		t.Fatal("the update check is off by default")
+	}
+	for key, it := range e.items(t) {
+		if it["locked"] != false {
+			t.Errorf("%s: locked = %v, want false", key, it["locked"])
+		}
+	}
+	if code, body := e.patch(t, `{"updates.check_enabled":false}`); code != 200 || e.svc.Current().UpdateCheckEnabled {
+		t.Fatalf("turn off: %d %v", code, body)
+	}
+	if code, body := e.patch(t, `{"updates.check_enabled":true}`); code != 200 || !e.svc.Current().UpdateCheckEnabled {
+		t.Fatalf("turn on: %d %v", code, body)
+	}
+}
+
+func TestUpdateCheckEnvTrueOrUnsetIsOrdinary(t *testing.T) {
+	// Unset: the saved value applies and nothing is locked.
+	st := newFakeStore()
+	st.rows[KeyUpdateCheckEnabled] = store.Setting{Key: KeyUpdateCheckEnabled, Value: []byte(`false`), Source: "ui", UpdatedBy: "local:bob"}
+	e := start(t, st, nil)
+	if e.svc.Current().UpdateCheckEnabled {
+		t.Fatal("unset variable: the saved false does not apply")
+	}
+	if it := e.items(t)[KeyUpdateCheckEnabled]; it["locked"] != false || it["value"] != false || it["source"] != "ui" {
+		t.Fatalf("item = %v", it)
+	}
+	if code, body := e.patch(t, `{"updates.check_enabled":true}`); code != 200 || !e.svc.Current().UpdateCheckEnabled {
+		t.Fatalf("turn on: %d %v", code, body)
+	}
+
+	// true: seeds like any other variable, and a saved row wins over it.
+	e = start(t, st, map[string]any{KeyUpdateCheckEnabled: true})
+	if !e.svc.Current().UpdateCheckEnabled || e.items(t)[KeyUpdateCheckEnabled]["locked"] != false {
+		t.Fatal("true variable: the check is not on and unlocked")
+	}
+	if code, body := e.patch(t, `{"updates.check_enabled":false}`); code != 200 || e.svc.Current().UpdateCheckEnabled {
+		t.Fatalf("turn off with the variable true: %d %v", code, body)
+	}
+	fresh := newFakeStore()
+	start(t, fresh, map[string]any{KeyUpdateCheckEnabled: true})
+	if r, ok := fresh.rows[KeyUpdateCheckEnabled]; !ok || string(r.Value) != "true" || r.Source != "env" {
+		t.Fatalf("seeded row = %+v, %v", r, ok)
+	}
+}
+
+func TestUpdateCheckEnvFalseIsFinal(t *testing.T) {
+	st := newFakeStore()
+	st.rows[KeyUpdateCheckEnabled] = store.Setting{Key: KeyUpdateCheckEnabled, Value: []byte(`true`), Source: "ui", UpdatedBy: "local:bob"}
+	e := start(t, st, map[string]any{KeyUpdateCheckEnabled: false})
+	if e.svc.Current().UpdateCheckEnabled {
+		t.Fatal("the variable false does not win over the saved true")
+	}
+	it := e.items(t)[KeyUpdateCheckEnabled]
+	if it["locked"] != true || it["value"] != false || it["source"] != "env" || it["updated_by"] != nil {
+		t.Fatalf("item = %v", it)
+	}
+	for key, other := range e.items(t) {
+		if key != KeyUpdateCheckEnabled && other["locked"] != false {
+			t.Errorf("%s: locked = %v", key, other["locked"])
+		}
+	}
+
+	code, body := e.patch(t, `{"updates.check_enabled":true}`)
+	fields, _ := body["error"].(map[string]any)["fields"].(map[string]any)
+	if code != 400 || fields[KeyUpdateCheckEnabled] != "Turned off by SCANOPSIS_UPDATE_CHECK_ENABLED=false on the server." {
+		t.Fatalf("turn on while locked: %d %v", code, body)
+	}
+	if e.svc.Current().UpdateCheckEnabled || string(st.rows[KeyUpdateCheckEnabled].Value) != "true" {
+		t.Fatal("the refused change was applied")
+	}
+	// Other settings can still be saved, and the check stays off.
+	if code, body := e.patch(t, `{"retention.days":30}`); code != 200 || e.svc.Current().UpdateCheckEnabled {
+		t.Fatalf("other save: %d %v", code, body)
+	}
+	if code, body := e.patch(t, `{"updates.check_enabled":false}`); code != 200 || e.svc.Current().UpdateCheckEnabled {
+		t.Fatalf("turn off while locked: %d %v", code, body)
+	}
+	if err := e.svc.Reload(context.Background()); err != nil || e.svc.Current().UpdateCheckEnabled {
+		t.Fatalf("reload: %v, %v", err, e.svc.Current().UpdateCheckEnabled)
+	}
+
+	// The variable writes no row: the setting is the server's, not a saved choice.
+	fresh := newFakeStore()
+	e = start(t, fresh, map[string]any{KeyUpdateCheckEnabled: false})
+	if _, ok := fresh.rows[KeyUpdateCheckEnabled]; ok || e.svc.Current().UpdateCheckEnabled {
+		t.Fatalf("rows = %v", fresh.rows)
 	}
 }

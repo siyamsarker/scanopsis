@@ -145,6 +145,31 @@ func (s *server) version(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.Build)
 }
 
+// updatesBody is the answer of GET /api/v1/updates.
+type updatesBody struct {
+	Enabled   bool       `json:"enabled"`
+	Current   string     `json:"current"`
+	Latest    string     `json:"latest"`
+	Available bool       `json:"available"`
+	CheckedAt *time.Time `json:"checked_at"`
+	Error     string     `json:"error"`
+	NotesURL  string     `json:"notes_url"`
+	Command   string     `json:"command"`
+}
+
+// updates reports what the check for new versions found.
+func (s *server) updates(w http.ResponseWriter, r *http.Request) {
+	if s.Updates == nil {
+		NotEnabled("The update check").ServeHTTP(w, r)
+		return
+	}
+	st := s.Updates()
+	writeJSON(w, http.StatusOK, updatesBody{
+		Enabled: st.Enabled, Current: st.Current, Latest: st.Latest, Available: st.Available,
+		CheckedAt: st.CheckedAt, Error: st.Error, NotesURL: st.NotesURL(), Command: st.Command(),
+	})
+}
+
 func (s *server) authMethods(w http.ResponseWriter, _ *http.Request) {
 	gitlab, local := s.GitLabLogin != nil, s.LocalLogin != nil
 	if s.Methods != nil {
