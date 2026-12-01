@@ -773,6 +773,35 @@ func parseRestore(args []string) (name string, msg string) {
 	return names[0], ""
 }
 
+// errBackupBusy is the answer while another backup or restore holds the
+// backup lock.
+var errBackupBusy = errors.New("a backup or restore is already running on this database; try again when it has finished")
+
+// holdBackupLock takes the backup lock on a connection of its own, like the
+// server's backup and restore jobs, and returns the function that releases
+// it. It refuses with errBackupBusy while another backup or restore runs.
+func holdBackupLock(ctx context.Context, pool *pgxpool.Pool) (func(), error) {
+	conn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig.Copy())
+	if err != nil {
+		return nil, fmt.Errorf("connect to the database: %w", err)
+	}
+	release := func() {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = conn.Close(cctx)
+	}
+	var ok bool
+	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", backup.AdvisoryLockKey).Scan(&ok); err != nil {
+		release()
+		return nil, fmt.Errorf("take the backup lock: %w", err)
+	}
+	if !ok {
+		release()
+		return nil, errBackupBusy
+	}
+	return release, nil
+}
+
 // backupFuncs returns the backup and restore operations on pool, built as
 // the server builds its backup folder and dumper.
 func backupFuncs(pool *pgxpool.Pool, cfg config.BackupConfig) (
@@ -792,24 +821,13 @@ func backupFuncs(pool *pgxpool.Pool, cfg config.BackupConfig) (
 		if err != nil {
 			return backup.Info{}, err
 		}
-		// Like the server's jobs, hold the backup lock on a connection of
-		// its own for the length of the dump.
-		conn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig.Copy())
+		// Like the server's jobs, hold the backup lock for the length of the
+		// dump.
+		release, err := holdBackupLock(ctx, pool)
 		if err != nil {
-			return backup.Info{}, fmt.Errorf("connect to the database: %w", err)
+			return backup.Info{}, err
 		}
-		defer func() {
-			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			defer cancel()
-			_ = conn.Close(cctx)
-		}()
-		var ok bool
-		if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", backup.AdvisoryLockKey).Scan(&ok); err != nil {
-			return backup.Info{}, fmt.Errorf("take the backup lock: %w", err)
-		}
-		if !ok {
-			return backup.Info{}, errors.New("a backup or restore is already running on this database; try again when it has finished")
-		}
+		defer release()
 		return newDumper(pool, dir, fingerprint, signingKey).DumpWithNote(ctx, backup.KindManual, actorCLI, note, nil)
 	}
 	restore = func(ctx context.Context, name string) (int64, error) {
@@ -833,6 +851,13 @@ func backupFuncs(pool *pgxpool.Pool, cfg config.BackupConfig) (
 		if err != nil {
 			return 0, fmt.Errorf("read %s: %w", name, err)
 		}
+		// The same lock as a backup: a scheduled backup or a backup from the
+		// command line must not run while the data is replaced.
+		release, err := holdBackupLock(ctx, pool)
+		if err != nil {
+			return 0, err
+		}
+		defer release()
 		err = backup.Restore(ctx, pool, path, backup.RestoreOptions{
 			AtBackupSchema: true, Actor: actorCLI,
 			KeyFingerprint: fingerprint, SigningKey: signingKey,

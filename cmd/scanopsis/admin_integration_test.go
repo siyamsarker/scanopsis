@@ -716,3 +716,45 @@ func TestIntegrationAdminBackupRefusedWhileAnotherRuns(t *testing.T) {
 		t.Errorf("after the lock was released: %d %q %q", code, out, errs)
 	}
 }
+
+func TestIntegrationAdminRestoreRefusedWhileAnotherRuns(t *testing.T) {
+	e := newAdminEnv(t)
+	e.backupEnv(t)
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `INSERT INTO settings (key, value, source, updated_by) VALUES ('example.marker', '"before"', 'ui', 'test')`); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := e.run("backup")
+	m := regexp.MustCompile(`^Backup written: (\S+)\n$`).FindStringSubmatch(out)
+	if code != 0 || m == nil {
+		t.Fatalf("backup: %d %q", code, out)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE settings SET value = '"after"' WHERE key = 'example.marker'`); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.ConnectConfig(ctx, e.pool.Config().ConnConfig.Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", backup.AdvisoryLockKey); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := e.run("restore", "--at-backup-schema", m[1])
+	const want = "scanopsis admin: a backup or restore is already running on this database; try again when it has finished\n"
+	if code != 1 || out != "" || errs != want {
+		t.Fatalf("code %d stdout %q stderr %q", code, out, errs)
+	}
+	var v string
+	if err := e.pool.QueryRow(ctx, `SELECT value::text FROM settings WHERE key = 'example.marker'`).Scan(&v); err != nil || v != `"after"` {
+		t.Errorf("marker after the refused restore %q, %v; want the data unchanged", v, err)
+	}
+	_ = conn.Close(ctx)
+	// Once the other job is done the restore runs.
+	if code, out, errs = e.run("restore", "--at-backup-schema", m[1]); code != 0 {
+		t.Errorf("after the lock was released: %d %q %q", code, out, errs)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT value::text FROM settings WHERE key = 'example.marker'`).Scan(&v); err != nil || v != `"before"` {
+		t.Errorf("marker after the restore %q, %v", v, err)
+	}
+}

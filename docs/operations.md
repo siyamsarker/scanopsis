@@ -685,15 +685,27 @@ of the version that made it, so that version can run on it again. It prints:
 Restored scanopsis-backup-20261201T045650Z-manual-5nncrf.tar.gz (database schema 17).
 ```
 
-Use it only to go back to an older version. Scanopsis must be stopped first,
-and the command runs in a one-off container, so it is `run` here and not
+Use it only to go back to an older version, and run it with the newer image,
+the version you go back from: it knows every table that version added and
+removes them, so the older version starts on exactly the database it had. Run
+it before you change `SCANOPSIS_IMAGE` in `.env`; if `.env` already names the
+older image, give the newer one for this command only:
+
+```sh
+SCANOPSIS_IMAGE=scanopsis:v0.6.0 docker compose run --rm --no-deps scanopsis admin restore --at-backup-schema scanopsis-backup-20261201T045650Z-manual-5nncrf.tar.gz
+```
+
+0.5.0 and older versions do not have this command. Scanopsis must be stopped
+first, and the command runs in a one-off container, so it is `run` here and not
 `exec`; if Scanopsis is not stopped, the command changes nothing and prints
 `scanopsis admin: Scanopsis is still running on this database. Stop it with docker compose stop scanopsis, then try again.`
 Give the name of a file in the backup folder, not a path. A normal restore
 stays on the Backups page, and `restore` without `--at-backup-schema` is
-refused. `backup` is refused while another backup or restore runs. Both
-commands print one line starting with `scanopsis admin:` and exit with status 1
-when they fail.
+refused. While another backup or restore runs, both commands are refused
+with
+`scanopsis admin: a backup or restore is already running on this database; try again when it has finished`.
+Both commands print one line starting with `scanopsis admin:` and exit with
+status 1 when they fail.
 
 ### Export the original report of a scan
 
