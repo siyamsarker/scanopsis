@@ -120,7 +120,7 @@ func TestRequestLogWithoutClientIPAndDefaultLogger(t *testing.T) {
 	// A nil logger must not panic.
 	h := New(Deps{Sessions: &fakeSessions{}})
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/healthz", nil))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/api/v1/version", nil))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d", rec.Code)
 	}

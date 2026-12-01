@@ -53,7 +53,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	g.mu.Lock()
 	g.active--
 	g.mu.Unlock()
-	WriteJSON(w, http.StatusOK, statusBody{Status: "ok"})
+	WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func limited(g http.Handler, limit int, wait time.Duration) func(*Deps) {
@@ -84,7 +84,7 @@ func TestConcurrencyLimitAnswersBusy(t *testing.T) {
 		<-g.entered
 	}
 	// The probes and the web interface are not counted.
-	for _, target := range []string{"/healthz", "/readyz", "/", "/assets/app.js"} {
+	for _, target := range []string{"/healthz", "/", "/assets/app.js"} {
 		if rec := e.do("GET", target, "", ""); rec.Code != 200 {
 			t.Errorf("GET %s with every slot taken = %d, want 200", target, rec.Code)
 		}
@@ -217,7 +217,7 @@ func TestConcurrencyLimitSlowBodyHoldsNoSlot(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		read <- string(b)
 		inHandler.Add(-1)
-		WriteJSON(w, http.StatusOK, statusBody{Status: "ok"})
+		WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	e := newEnv(t, func(d *Deps) {
 		d.MaxConcurrent = 1
@@ -310,7 +310,7 @@ func TestConcurrencyLimitRejectsLargeBodies(t *testing.T) {
 	var called atomic.Int32
 	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		called.Add(1)
-		WriteJSON(w, http.StatusOK, statusBody{Status: "ok"})
+		WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	e := newEnv(t, func(d *Deps) {
 		d.MaxConcurrent = 4
@@ -478,10 +478,10 @@ func (h *hangingPinger) Ping(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// Many concurrent /readyz calls against a database check that hangs share one
+// Many concurrent /healthz calls against a database check that hangs share one
 // check: it runs once, nobody queues behind it, every caller is answered 503
 // within the readiness timeout, and the result is then reused for a second.
-func TestReadyzSharesOneHangingCheck(t *testing.T) {
+func TestHealthzSharesOneHangingCheck(t *testing.T) {
 	p := &hangingPinger{}
 	e := newEnv(t, func(d *Deps) { d.DB = p })
 	const callers = 200
@@ -489,7 +489,7 @@ func TestReadyzSharesOneHangingCheck(t *testing.T) {
 	var wg sync.WaitGroup
 	start := time.Now()
 	for i := range callers {
-		wg.Go(func() { codes[i] = e.do("GET", "/readyz", "", "").Code })
+		wg.Go(func() { codes[i] = e.do("GET", "/healthz", "", "").Code })
 	}
 	wg.Wait()
 	if d := time.Since(start); d > readyTimeout+time.Second {
@@ -505,7 +505,7 @@ func TestReadyzSharesOneHangingCheck(t *testing.T) {
 	}
 	// Within a second the answer comes from the cache, instantly.
 	start = time.Now()
-	if rec := e.do("GET", "/readyz", "", ""); rec.Code != 503 || time.Since(start) > 100*time.Millisecond || p.calls.Load() != 1 {
+	if rec := e.do("GET", "/healthz", "", ""); rec.Code != 503 || time.Since(start) > 100*time.Millisecond || p.calls.Load() != 1 {
 		t.Errorf("cached answer: %d in %v after %d checks", rec.Code, time.Since(start), p.calls.Load())
 	}
 }
@@ -515,20 +515,20 @@ type countingPinger struct{ calls atomic.Int32 }
 func (c *countingPinger) Ping(context.Context) error { c.calls.Add(1); return nil }
 
 // A healthy database is checked at most once per second, however often
-// /readyz is called.
-func TestReadyzChecksOncePerSecond(t *testing.T) {
+// /healthz is called.
+func TestHealthzChecksOncePerSecond(t *testing.T) {
 	p := &countingPinger{}
 	e := newEnv(t, func(d *Deps) { d.DB = p })
 	for range 50 {
-		if rec := e.do("GET", "/readyz", "", ""); rec.Code != 200 {
-			t.Fatalf("readyz = %d", rec.Code)
+		if rec := e.do("GET", "/healthz", "", ""); rec.Code != 200 {
+			t.Fatalf("healthz = %d", rec.Code)
 		}
 	}
 	if n := p.calls.Load(); n != 1 {
 		t.Errorf("%d checks for 50 calls within a second, want 1", n)
 	}
 	time.Sleep(readyCacheTTL + 100*time.Millisecond)
-	e.do("GET", "/readyz", "", "")
+	e.do("GET", "/healthz", "", "")
 	if n := p.calls.Load(); n != 2 {
 		t.Errorf("%d checks after the cache expired, want 2", n)
 	}
@@ -536,7 +536,7 @@ func TestReadyzChecksOncePerSecond(t *testing.T) {
 
 // A check that panics is answered as a failure, publishes its result and
 // releases its waiters; the next check runs normally after the cache expires.
-func TestReadyzSurvivesAPanickingCheck(t *testing.T) {
+func TestHealthzSurvivesAPanickingCheck(t *testing.T) {
 	var calls atomic.Int32
 	e := newEnv(t, func(d *Deps) {
 		d.DB = pingFunc(func(context.Context) error {
@@ -551,7 +551,7 @@ func TestReadyzSurvivesAPanickingCheck(t *testing.T) {
 	var wg sync.WaitGroup
 	start := time.Now()
 	for i := range callers {
-		wg.Go(func() { codes[i] = e.do("GET", "/readyz", "", "").Code })
+		wg.Go(func() { codes[i] = e.do("GET", "/healthz", "", "").Code })
 	}
 	wg.Wait()
 	if d := time.Since(start); d > time.Second {
@@ -563,8 +563,8 @@ func TestReadyzSurvivesAPanickingCheck(t *testing.T) {
 		}
 	}
 	time.Sleep(readyCacheTTL + 100*time.Millisecond)
-	if rec := e.do("GET", "/readyz", "", ""); rec.Code != 200 {
-		t.Errorf("readyz after the panic = %d, want 200", rec.Code)
+	if rec := e.do("GET", "/healthz", "", ""); rec.Code != 200 {
+		t.Errorf("healthz after the panic = %d, want 200", rec.Code)
 	}
 }
 
@@ -577,7 +577,7 @@ func (f pingFunc) Ping(ctx context.Context) error { return f(ctx) }
 // for the rest of a body that is never sent.
 func TestEarlyAnswersDoNotWaitForTheBody(t *testing.T) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		WriteJSON(w, http.StatusOK, statusBody{Status: "ok"})
+		WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	e := newEnv(t, func(d *Deps) {
 		d.MaxConcurrent = 4

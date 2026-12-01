@@ -4,7 +4,7 @@
 #
 # Measure the performance targets and fail when one is missed:
 #   initial JavaScript   < 300 KB gzip        (web build budget)
-#   container cold start < 2 s                (docker run until /readyz is 200)
+#   container cold start < 2 s                (docker run until /healthz is 200)
 #   idle memory          < 64 MiB             (docker stats, 10 s after ready)
 #   portfolio p95        < 150 ms at 500 services, and the read API p95
 #   20 MB report ingest  < 3 s                (integration tests assert these)
@@ -84,7 +84,7 @@ docker run -d --name "$app" --network "$net" -p 127.0.0.1::8080 \
 port=$(docker port "$app" 8080/tcp | head -n1 | sed 's/.*://')
 ready=0
 for _ in $(seq 1 1500); do # up to 30 s
-  if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 "http://127.0.0.1:${port}/readyz" || true)" = 200 ]; then
+  if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 "http://127.0.0.1:${port}/healthz" || true)" = 200 ]; then
     ready=1
     break
   fi
@@ -93,7 +93,7 @@ done
 t1=$(python3 -c 'import time; print(time.monotonic_ns())')
 if [ "$ready" -ne 1 ]; then
   docker logs "$app" >&2 || true
-  echo "perf: /readyz never returned 200" >&2
+  echo "perf: /healthz never returned 200" >&2
   exit 1
 fi
 start_ms=$(( (t1 - t0) / 1000000 ))

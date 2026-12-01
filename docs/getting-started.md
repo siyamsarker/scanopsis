@@ -248,21 +248,13 @@ Create it as in step 2 and run `docker compose up -d` again.
    scanopsis-db   db          Up 40 seconds (healthy)   5432/tcp
    ```
 
-2. Check that the process is alive:
+2. Check that Scanopsis answers and can reach its database:
 
    ```sh
    curl -s http://127.0.0.1:8080/healthz
    ```
 
-   You get `{"status":"ok"}`.
-
-3. Check that it can reach the database:
-
-   ```sh
-   curl -s http://127.0.0.1:8080/readyz
-   ```
-
-   You get `{"status":"ready"}`.
+   You get `{"status":"ok","server":"ok","database":"ok"}`.
 
 If this step fails:
 
@@ -271,7 +263,7 @@ If this step fails:
 | `scanopsis` is `Restarting` | Run `docker compose logs scanopsis`. The server prints `configuration error:` and one line per problem, for example `SCANOPSIS_PUBLIC_URL is required, for example https://scanopsis.example.com`. Fix `.env` and run `docker compose up -d` again. |
 | The log says `SCANOPSIS_SECRET_KEY is not valid` | `secrets/secret_key` is not a base64 encoded 32-byte key. Create it again as in step 2. |
 | `curl` cannot connect | The container is not running, or another program uses port 8080 on the host. Run `docker compose ps`. |
-| `/readyz` answers `503` | The database is not reachable. Check `docker compose logs db`, and check that the password in `secrets/database_url` matches `secrets/postgres_password`. The database user gets its password only when `data/postgres` is first filled. If you changed the password after the first start and have not finished the setup yet, run `docker compose down`, delete the folder with `sudo rm -rf data/postgres` (macOS: `rm -rf data/postgres`), create it again as in step 3, and start again. This deletes all data. |
+| `/healthz` answers `"database":"unreachable"` | The database is not reachable. Check `docker compose logs db`, and check that the password in `secrets/database_url` matches `secrets/postgres_password`. The database user gets its password only when `data/postgres` is first filled. If you changed the password after the first start and have not finished the setup yet, run `docker compose down`, delete the folder with `sudo rm -rf data/postgres` (macOS: `rm -rf data/postgres`), create it again as in step 3, and start again. This deletes all data. |
 
 ## Step 7. Get the setup token
 

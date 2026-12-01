@@ -7,6 +7,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -511,8 +512,9 @@ func newHTTPClient(caFile string) (*http.Client, error) {
 	return &http.Client{Transport: transport, Timeout: 30 * time.Second}, nil
 }
 
-// healthcheck asks the local server for /healthz. It lets the container
-// image, which has no shell or curl, declare a Docker health check.
+// healthcheck asks the local server for /healthz, which checks the server
+// and the database. It lets the container image, which has no shell or
+// curl, declare a Docker health check.
 func healthcheck(ctx context.Context, stderr io.Writer, getenv func(string) string) int {
 	addr := getenv(config.Prefix + "LISTEN_ADDR")
 	if addr == "" {
@@ -535,9 +537,12 @@ func healthcheck(ctx context.Context, stderr io.Writer, getenv func(string) stri
 		_, _ = fmt.Fprintf(stderr, "healthcheck: %v\n", err)
 		return 1
 	}
+	// The answer names the failing part, such as the database; Docker keeps
+	// it in the health log that docker inspect shows.
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		_, _ = fmt.Fprintf(stderr, "healthcheck: status %d\n", resp.StatusCode)
+		_, _ = fmt.Fprintf(stderr, "healthcheck: status %d: %s\n", resp.StatusCode, bytes.TrimSpace(body))
 		return 1
 	}
 	return 0

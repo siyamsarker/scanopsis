@@ -11,7 +11,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Liveness probe. Does not check dependencies. */
+        /**
+         * The health check. Checks that the server answers and that the database can be reached.
+         * @description The database is checked over a connection of its own, so the check
+         *     answers while requests wait for the pool; a result is reused for up to
+         *     a second. The Docker health check of the image calls it. It replaces
+         *     /readyz, which answers 404 since version 0.6.0.
+         */
         get: operations["healthz"];
         put?: never;
         post?: never;
@@ -28,7 +34,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Readiness probe. Checks the database over a connection of its own, so it answers while requests are waiting for the pool. */
+        /**
+         * Removed. Use /healthz.
+         * @deprecated
+         * @description The separate readiness check was replaced by /healthz in version 0.6.0.
+         *     It answers 404 so that a monitor that still calls it reports a failure
+         *     instead of reaching the web interface.
+         */
         get: operations["readyz"];
         put?: never;
         post?: never;
@@ -1247,10 +1259,13 @@ export interface components {
                 message: string;
             };
         };
-        Status: {
+        Health: {
             /** @enum {string} */
-            status: "ok" | "ready" | "not_ready";
-            reason?: string;
+            status: "ok" | "fail";
+            /** @enum {string} */
+            server: "ok";
+            /** @enum {string} */
+            database: "ok" | "unreachable";
         };
         Version: {
             version: string;
@@ -2288,13 +2303,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The process is running. */
+            /** @description The server and the database work. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Status"];
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description A part fails; the body names it, never the error. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
                 };
             };
         };
@@ -2308,22 +2332,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Ready to serve requests. */
-            200: {
+            /** @description Always (code not_found), with a message that names /healthz. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Status"];
-                };
-            };
-            /** @description Not ready. The reason names the failing dependency without secrets. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Status"];
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

@@ -32,7 +32,7 @@ var rbacRoutes = []struct {
 	want                 [6]string
 }{
 	{"GET", "/healthz", "", [6]string{"200", "200", "200", "200", "200", "200"}},
-	{"GET", "/readyz", "", [6]string{"200", "200", "200", "200", "200", "200"}},
+	{"GET", "/readyz", "", [6]string{"404", "404", "404", "404", "404", "404"}},
 	{"GET", "/api/v1/version", "", [6]string{"200", "200", "200", "200", "200", "200"}},
 	{"GET", "/api/v1/auth/methods", "", [6]string{"200", "200", "200", "200", "200", "200"}},
 	{"GET", "/api/v1/auth/gitlab/login", "", [6]string{"204", "204", "204", "204", "204", "204"}},
@@ -173,24 +173,40 @@ func TestErrorMessages(t *testing.T) {
 	}
 }
 
-func TestHealthAndReady(t *testing.T) {
+func TestHealth(t *testing.T) {
 	e := newEnv(t, nil)
 	rec := e.do("GET", "/healthz", "", "")
-	if rec.Code != 200 || rec.Body.String() != `{"status":"ok"}`+"\n" || rec.Header().Get("Content-Type") != "application/json" {
-		t.Fatalf("healthz = %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Type"))
-	}
-	rec = e.do("GET", "/readyz", "", "")
-	if rec.Code != 200 || rec.Body.String() != `{"status":"ready"}`+"\n" {
-		t.Fatalf("readyz = %d %q", rec.Code, rec.Body.String())
+	if rec.Code != 200 || rec.Body.String() != `{"status":"ok","server":"ok","database":"ok"}`+"\n" ||
+		rec.Header().Get("Content-Type") != "application/json" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("healthz = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
 	}
 
+	// One check covers the database too: a monitor that calls only /healthz
+	// sees a database that cannot be reached, without the error's secrets.
 	e = newEnv(t, func(d *Deps) { d.DB = fakePinger{err: errors.New("dial tcp 10.0.0.5: password=hunter2")} })
-	rec = e.do("GET", "/readyz", "", "")
-	if rec.Code != 503 || rec.Body.String() != `{"status":"not_ready","reason":"database unreachable"}`+"\n" {
-		t.Fatalf("readyz failing = %d %q", rec.Code, rec.Body.String())
+	rec = e.do("GET", "/healthz", "", "")
+	if rec.Code != 503 || rec.Body.String() != `{"status":"fail","server":"ok","database":"unreachable"}`+"\n" {
+		t.Fatalf("healthz with the database down = %d %q", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(e.logs.String(), "hunter2") {
 		t.Error("ping error should be logged")
+	}
+}
+
+// /readyz was removed. It must not fall through to the web interface, which
+// answers unknown paths with 200, or an old monitor would report a database
+// outage as healthy.
+func TestReadyzRemoved(t *testing.T) {
+	for _, assets := range []bool{true, false} {
+		e := newEnv(t, func(d *Deps) {
+			if !assets {
+				d.Assets = nil
+			}
+		})
+		rec := e.do("GET", "/readyz", "", "")
+		if m := assertError(t, rec, 404, "not_found").Message; m != "/readyz was removed. Use /healthz, which checks the server and the database." {
+			t.Errorf("assets %v: message %q", assets, m)
+		}
 	}
 }
 

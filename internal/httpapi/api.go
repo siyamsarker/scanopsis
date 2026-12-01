@@ -37,9 +37,10 @@ type apiErrorBody struct {
 	Message string `json:"message"`
 }
 
-type statusBody struct {
-	Status string `json:"status"`
-	Reason string `json:"reason,omitempty"`
+type healthBody struct {
+	Status   string `json:"status"`
+	Server   string `json:"server"`
+	Database string `json:"database"`
 }
 
 type userJSON struct {
@@ -113,25 +114,31 @@ func (s *server) internalError(w http.ResponseWriter, r *http.Request, msg strin
 	writeError(w, http.StatusInternalServerError, "internal_error", "Something went wrong. Try again later.")
 }
 
-func (s *server) healthz(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, statusBody{Status: "ok"})
-}
-
-func (s *server) readyz(w http.ResponseWriter, r *http.Request) {
+// healthz is the one health check: the server answers, and the database
+// can be reached over a connection of its own, so it answers while requests
+// wait for the pool. 503 names the part that fails, never the error.
+func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
 	defer cancel()
 	err := s.ready.check(ctx, func(ctx context.Context) error {
 		err := s.DB.Ping(ctx)
 		if err != nil {
-			s.Log.ErrorContext(ctx, "readiness check failed", "error", err)
+			s.Log.ErrorContext(ctx, "health check: database unreachable", "error", err)
 		}
 		return err
 	})
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, statusBody{Status: "not_ready", Reason: "database unreachable"})
+		writeJSON(w, http.StatusServiceUnavailable, healthBody{Status: "fail", Server: "ok", Database: "unreachable"})
 		return
 	}
-	writeJSON(w, http.StatusOK, statusBody{Status: "ready"})
+	writeJSON(w, http.StatusOK, healthBody{Status: "ok", Server: "ok", Database: "ok"})
+}
+
+// readyzRemoved answers the address of the separate readiness check that
+// /healthz replaced. Without it the path would reach the web interface,
+// which answers 200, and a monitor would never see a failure.
+func (s *server) readyzRemoved(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusNotFound, "not_found", "/readyz was removed. Use /healthz, which checks the server and the database.")
 }
 
 func (s *server) version(w http.ResponseWriter, _ *http.Request) {

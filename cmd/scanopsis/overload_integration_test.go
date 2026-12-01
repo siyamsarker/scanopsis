@@ -73,7 +73,7 @@ func TestIntegrationOverloadAnswersBusyAndStaysReady(t *testing.T) {
 	}
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		if code, _, _ := status("/readyz"); code == http.StatusOK {
+		if code, _, _ := status("/healthz"); code == http.StatusOK {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -120,20 +120,17 @@ func TestIntegrationOverloadAnswersBusyAndStaysReady(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	var ready []time.Duration
 	for range 20 {
-		code, _, d := status("/readyz")
+		code, _, d := status("/healthz")
 		if code != http.StatusOK {
-			t.Errorf("/readyz under overload = %d, want 200", code)
-		}
-		ready = append(ready, d)
-		if code, _, _ := status("/healthz"); code != http.StatusOK {
 			t.Errorf("/healthz under overload = %d, want 200", code)
 		}
+		ready = append(ready, d)
 		time.Sleep(50 * time.Millisecond)
 	}
 	sort.Slice(ready, func(i, j int) bool { return ready[i] < ready[j] })
-	t.Logf("/readyz under overload with %d readers: p50 %v, p95 %v, max %v", readers, ready[10], ready[18], ready[19])
+	t.Logf("/healthz under overload with %d readers: p50 %v, p95 %v, max %v", readers, ready[10], ready[18], ready[19])
 	if ready[18] > 250*time.Millisecond {
-		t.Errorf("/readyz p95 = %v under overload, want well under the 2 s readiness timeout", ready[18])
+		t.Errorf("/healthz p95 = %v under overload, want well under the 2 s readiness timeout", ready[18])
 	}
 
 	// The readers that found no free slot give up after about 3 s with 503.

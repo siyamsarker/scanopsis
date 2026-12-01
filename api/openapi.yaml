@@ -49,33 +49,42 @@ paths:
   /healthz:
     get:
       tags: [ops]
-      summary: Liveness probe. Does not check dependencies.
+      summary: The health check. Checks that the server answers and that the database can be reached.
+      description: |
+        The database is checked over a connection of its own, so the check
+        answers while requests wait for the pool; a result is reused for up to
+        a second. The Docker health check of the image calls it. It replaces
+        /readyz, which answers 404 since version 0.6.0.
       operationId: healthz
       security: []
       responses:
         "200":
-          description: The process is running.
+          description: The server and the database work.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Status" }
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: A part fails; the body names it, never the error.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
   /readyz:
     get:
       tags: [ops]
-      summary: Readiness probe. Checks the database over a connection of its own, so it answers while requests are waiting for the pool.
+      summary: Removed. Use /healthz.
+      description: |
+        The separate readiness check was replaced by /healthz in version 0.6.0.
+        It answers 404 so that a monitor that still calls it reports a failure
+        instead of reaching the web interface.
       operationId: readyz
+      deprecated: true
       security: []
       responses:
-        "200":
-          description: Ready to serve requests.
+        "404":
+          description: Always (code not_found), with a message that names /healthz.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Status" }
-        "503":
-          description: Not ready. The reason names the failing dependency without secrets.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Status" }
-
+              schema: { $ref: "#/components/schemas/Error" }
   /api/v1/version:
     get:
       tags: [ops]
@@ -1477,12 +1486,13 @@ components:
           properties:
             code: { type: string, description: Stable machine-readable code., example: unauthenticated }
             message: { type: string, description: Human-readable explanation and next step. }
-    Status:
+    Health:
       type: object
-      required: [status]
+      required: [status, server, database]
       properties:
-        status: { type: string, enum: [ok, ready, not_ready] }
-        reason: { type: string }
+        status: { type: string, enum: [ok, fail] }
+        server: { type: string, enum: [ok] }
+        database: { type: string, enum: [ok, unreachable] }
     Version:
       type: object
       required: [version, commit, go]

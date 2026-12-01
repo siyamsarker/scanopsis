@@ -68,7 +68,7 @@ func runServer(t *testing.T, dbURL, backupDir string) (base string, logs *syncBu
 	base = "http://" + addr
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		req, _ := http.NewRequestWithContext(t.Context(), "GET", base+"/readyz", nil)
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", base+"/healthz", nil)
 		if resp, err := http.DefaultClient.Do(req); err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
@@ -204,8 +204,8 @@ INSERT INTO services (name, gitlab_project_path, created_via) VALUES ('payments-
 	if code, st := c.do("GET", "/api/v1/restore/status", nil); code != http.StatusOK || st["state"] != "restoring" {
 		t.Errorf("restore status = %d %v", code, st)
 	}
-	if code, _ := c.do("GET", "/readyz", nil); code != http.StatusOK {
-		t.Errorf("readyz during the restore = %d", code)
+	if code, _ := c.do("GET", "/healthz", nil); code != http.StatusOK {
+		t.Errorf("healthz during the restore = %d", code)
 	}
 
 	if err := stop(); err != nil {

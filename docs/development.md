@@ -265,8 +265,8 @@ ends, also when it fails.
 | Measure | Target | How it is measured |
 | --- | --- | --- |
 | Initial JavaScript | under 300 KB gzipped | The size check of the web build. |
-| Container cold start | under 2 s | From `docker run` until `/readyz` returns 200, with PostgreSQL running and the image built. |
-| Idle memory | under 64 MiB | `docker stats --no-stream`, ten seconds after `/readyz` returned 200. |
+| Container cold start | under 2 s | From `docker run` until `/healthz` returns 200, with PostgreSQL running and the image built. |
+| Idle memory | under 64 MiB | `docker stats --no-stream`, ten seconds after `/healthz` returned 200. |
 | Portfolio and read API | p95 under 150 ms | The integration tests `TestPortfolioPerformance` (500 services, 45,000 scans) and `TestReadPerformance`, without the race detector. |
 | Upload of a 20 MB report | under 3 s | `TestIntegrationIngest20MB`, without the race detector. |
 

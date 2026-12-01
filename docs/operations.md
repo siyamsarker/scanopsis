@@ -13,33 +13,37 @@ differ.
 
 ## Check that Scanopsis is healthy
 
-Scanopsis has two endpoints for monitoring. Neither needs a sign-in.
-
-| Endpoint | What it tells you | Healthy | Unhealthy |
-|---|---|---|---|
-| `/healthz` | The process runs. It does not touch the database. Use it to decide whether to restart. | `200` `{"status":"ok"}` | No answer |
-| `/readyz` | The database answers. Use it to decide whether to send traffic. | `200` `{"status":"ready"}` | `503`, naming the failing part (never a secret) |
+Scanopsis has one health check, `/healthz`, for monitors, load balancers and
+Docker. It needs no sign-in and checks both the server and the database.
 
 ```sh
 curl -s http://127.0.0.1:8080/healthz
-curl -s http://127.0.0.1:8080/readyz
 ```
 
 ```text
-{"status":"ok"}
-{"status":"ready"}
+{"status":"ok","server":"ok","database":"ok"}
 ```
 
-`/readyz` checks the database over a connection of its own, at most once a
+| Answer | Meaning |
+|---|---|
+| `200` with `"status":"ok"` | The server answers and the database can be reached. |
+| `503` with `"status":"fail"` and `"database":"unreachable"` | The server runs, but the database cannot be reached. The error itself is in the log, never in the answer. |
+| No answer | The server is not running, or not reachable at this address. |
+
+`/healthz` checks the database over a connection of its own, at most once a
 second. So it stays `200` while a busy server answers some requests with
 `503 busy`, and fails only when the database is really gone. That connection
 counts against the database's `max_connections`, on top of the pool.
+
+`/readyz`, the separate database check of versions before 0.6.0, answers
+`404` now. Point monitors that still call it at `/healthz`.
 
 ### Read the container health
 
 The image has no shell and no `curl`, so it carries its own probe:
 `/scanopsis healthcheck` asks `/healthz` inside the container and exits 0 on
-`200`, 1 otherwise. Docker runs it every 30 seconds (5-second timeout, 20
+`200`, 1 otherwise, so the container is also `unhealthy` while the database
+cannot be reached. Docker runs it every 30 seconds (5-second timeout, 20
 seconds of grace at start) and marks the container `unhealthy` after 3
 failures in a row.
 
@@ -61,7 +65,13 @@ docker compose exec scanopsis /scanopsis healthcheck; echo "exit=$?"
 exit=0
 ```
 
-A failing probe prints one line, for example
+A failing probe prints one line. With the database stopped:
+
+```text
+healthcheck: status 503: {"status":"fail","server":"ok","database":"unreachable"}
+```
+
+When the server does not answer, for example
 `healthcheck: Get "http://127.0.0.1:9999/healthz": dial tcp 127.0.0.1:9999: connect: connection refused`.
 
 Docker does not restart a container just because it is `unhealthy`;
@@ -830,7 +840,7 @@ stays usable for the next try.
 
 While the restore runs, a full-screen page shows the progress. The API
 answers `503` with the code `restoring` and `Retry-After: 30`, except for
-`/api/v1/version` and `/api/v1/restore/status`; `/healthz`, `/readyz` and the
+`/api/v1/version` and `/api/v1/restore/status`; `/healthz` and the
 web interface keep answering. Pipeline uploads are therefore turned away and
 not kept; the upload script from the
 [GitLab CI guide](integrations/gitlab-ci.md) treats `503` as a reason to
@@ -1057,7 +1067,8 @@ Use this after a disaster, or to move Scanopsis to another machine.
    ```
 
 4. Start Scanopsis with `docker compose up -d`.
-5. Check: `curl -s http://127.0.0.1:8080/readyz` answers `{"status":"ready"}`,
+5. Check: `curl -s http://127.0.0.1:8080/healthz` answers
+   `{"status":"ok","server":"ok","database":"ok"}`,
    you can sign in with an existing account and a two-factor code, and the log
    has no `setup_token` line, because the restored database already has an
    administrator.

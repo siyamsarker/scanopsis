@@ -63,7 +63,7 @@ func bootAdmin(t *testing.T) (*client, string) {
 	c := &client{t: t, base: "http://" + addr}
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		req, _ := http.NewRequestWithContext(t.Context(), "GET", c.base+"/readyz", nil)
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", c.base+"/healthz", nil)
 		if resp, err := http.DefaultClient.Do(req); err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {

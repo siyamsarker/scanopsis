@@ -1582,7 +1582,9 @@ Responses:
 
 ### `GET /healthz`
 
-Liveness probe. Does not check dependencies.
+The health check. Checks that the server answers and that the database can be reached.
+
+The database is checked over a connection of its own, so the check answers while requests wait for the pool; a result is reused for up to a second. The Docker health check of the image calls it. It replaces /readyz, which answers 404 since version 0.6.0.
 
 - Operation ID: `healthz`
 - Authentication: None
@@ -1591,11 +1593,14 @@ Responses:
 
 | Status | Description | Body |
 |---|---|---|
-| 200 | The process is running. | `application/json` [Status](#status) |
+| 200 | The server and the database work. | `application/json` [Health](#health) |
+| 503 | A part fails; the body names it, never the error. | `application/json` [Health](#health) |
 
 ### `GET /readyz`
 
-Readiness probe. Checks the database over a connection of its own, so it answers while requests are waiting for the pool.
+Removed. Use /healthz.
+
+The separate readiness check was replaced by /healthz in version 0.6.0. It answers 404 so that a monitor that still calls it reports a failure instead of reaching the web interface.
 
 - Operation ID: `readyz`
 - Authentication: None
@@ -1604,8 +1609,7 @@ Responses:
 
 | Status | Description | Body |
 |---|---|---|
-| 200 | Ready to serve requests. | `application/json` [Status](#status) |
-| 503 | Not ready. The reason names the failing dependency without secrets. | `application/json` [Status](#status) |
+| 404 | Always (code not_found), with a message that names /healthz. | `application/json` [Error](#error) |
 
 ## Schemas
 
@@ -1713,6 +1717,16 @@ Properties of `error`:
 |---|---|---|---|
 | `code` | string | yes | Stable machine-readable code. |
 | `message` | string | yes | Human-readable explanation and next step. |
+
+### Health
+
+Type: object
+
+| Property | Type | Required | Description |
+|---|---|---|---|
+| `database` | string (one of `ok`, `unreachable`) | yes |  |
+| `server` | string (one of `ok`) | yes |  |
+| `status` | string (one of `ok`, `fail`) | yes |  |
 
 ### IngestResult
 
@@ -2335,15 +2349,6 @@ Type: object
 | `last_webhook_at` | string or null (date-time) | yes |  |
 | `recent_deliveries` | array of object | yes |  |
 | `server_version` | string or null | yes |  |
-
-### Status
-
-Type: object
-
-| Property | Type | Required | Description |
-|---|---|---|---|
-| `reason` | string | no |  |
-| `status` | string (one of `ok`, `ready`, `not_ready`) | yes |  |
 
 ### TrendPoint
 

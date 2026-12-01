@@ -396,11 +396,11 @@ and `--cacert` trusts the test certificate.
 
    ```sh
    curl -sS --resolve scanopsis.example.com:8443:127.0.0.1 --cacert tls/cert.pem \
-     https://scanopsis.example.com:8443/readyz
+     https://scanopsis.example.com:8443/healthz
    ```
 
    ```text
-   {"status":"ready"}
+   {"status":"ok","server":"ok","database":"ok"}
    ```
 
    Without `--cacert`, curl refuses the certificate with
@@ -503,7 +503,7 @@ and `--cacert` trusts the test certificate.
 
    nginx writes the header as `Content-Encoding: gzip`. The script shrank
    from 518,340 bytes to 170,172 through Caddy and to 192,035 through nginx.
-   Small JSON answers such as `/readyz` stay uncompressed, which is normal.
+   Small JSON answers such as `/healthz` stay uncompressed, which is normal.
 
 If a check fails, see [reverse proxy problems](troubleshooting.md#reverse-proxy-and-tls).
 
@@ -897,11 +897,11 @@ reads its `!override` tag (`docker compose version` shows yours).
 5. Check that it is ready:
 
    ```sh
-   curl -s http://127.0.0.1:8080/readyz
+   curl -s http://127.0.0.1:8080/healthz
    ```
 
    ```text
-   {"status":"ready"}
+   {"status":"ok","server":"ok","database":"ok"}
    ```
 
 6. Check that the connection is encrypted. As an administrator of the server:
@@ -1076,7 +1076,7 @@ are examples.
 
    ```sh
    docker ps --filter name=scanopsis --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
-   curl -s http://127.0.0.1:8080/readyz
+   curl -s http://127.0.0.1:8080/healthz
    ```
 
    Both containers are `(healthy)`:
@@ -1085,7 +1085,7 @@ are examples.
    NAMES          STATUS                    PORTS
    scanopsis      Up 31 seconds (healthy)   127.0.0.1:8080->8080/tcp
    scanopsis-db   Up 35 seconds (healthy)   5432/tcp
-   {"status":"ready"}
+   {"status":"ok","server":"ok","database":"ok"}
    ```
 
 5. Read the setup token with `docker logs scanopsis 2>&1 | grep setup_token`
@@ -1190,14 +1190,14 @@ mount, the log size, and the restart after a reboot.
 
    ```sh
    podman ps --filter name=scanopsis --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
-   curl -s http://127.0.0.1:8080/readyz
+   curl -s http://127.0.0.1:8080/healthz
    ```
 
    ```text
    NAMES         STATUS                       PORTS
    scanopsis-db  Up About a minute (healthy)  5432/tcp
    scanopsis     Up 56 seconds (healthy)      127.0.0.1:8080->8080/tcp
-   {"status":"ready"}
+   {"status":"ok","server":"ok","database":"ok"}
    ```
 
    Read the setup token with `podman logs scanopsis 2>&1 | grep setup_token`
@@ -1341,18 +1341,18 @@ Some rules keep one client from crowding out the rest:
   counts by its `Content-Length`, at least 64 KiB. A body must arrive within 2
   seconds or the request gets `408` (`request_timeout`). A body over 1 MiB gets
   `413` (`payload_too_large`).
-- **Not counted:** `/healthz`, `/readyz`, the web interface files and the
+- **Not counted:** `/healthz`, the web interface files and the
   Trivy upload, which has its own rules (above).
 
-`/readyz` checks the database over a connection of its own, so a busy server
-stays ready for a proxy or monitor that checks it. That connection is one
+`/healthz` checks the database over a connection of its own, so a busy server
+stays healthy for a proxy or monitor that checks it. That connection is one
 more than `pool_max_conns` against the database's `max_connections`. The
 check runs at most once a second and callers share its result, so a hanging
 database cannot pile up probes; each caller gets an answer within 2 seconds.
 
 The integration test in `cmd/scanopsis` sends 100 requests at once from one
 address against a pool of 16 whose connections are all locked: 4 were served,
-96 got `503 busy` after 3.0 seconds, and `/readyz` answered in about 2 ms at
+96 got `503 busy` after 3.0 seconds, and `/healthz` answered in about 2 ms at
 the 95th percentile throughout.
 
 If you see `503 busy` often, the database is the bottleneck, not the pool.

@@ -155,7 +155,7 @@ func New(d Deps) http.Handler {
 func (s *server) routes() []route {
 	return []route{
 		{"GET", "/healthz", http.HandlerFunc(s.healthz)},
-		{"GET", "/readyz", http.HandlerFunc(s.readyz)},
+		{"GET", "/readyz", http.HandlerFunc(s.readyzRemoved)},
 		{"GET", "/api/v1/version", http.HandlerFunc(s.version)},
 		{"GET", "/api/v1/auth/methods", http.HandlerFunc(s.authMethods)},
 		{"GET", "/api/v1/auth/gitlab/login", s.optional(s.GitLabLogin, "GitLab")},

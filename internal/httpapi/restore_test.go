@@ -40,7 +40,7 @@ func TestRestoreGate(t *testing.T) {
 			t.Errorf("%s %s: Retry-After = %q, want 30", c.method, c.target, ra)
 		}
 	}
-	for _, target := range []string{"/api/v1/version", "/api/v1/restore/status", "/healthz", "/readyz", "/", "/services/3"} {
+	for _, target := range []string{"/api/v1/version", "/api/v1/restore/status", "/healthz", "/", "/services/3"} {
 		if rec := e.do("GET", target, "", ""); rec.Code != http.StatusOK {
 			t.Errorf("GET %s during a restore = %d, want 200", target, rec.Code)
 		}

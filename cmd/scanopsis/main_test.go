@@ -93,6 +93,9 @@ func TestHealthcheck(t *testing.T) {
 			t.Errorf("healthcheck requested %s", r.URL.Path)
 		}
 		w.WriteHeader(status)
+		if status != http.StatusOK {
+			_, _ = io.WriteString(w, `{"status":"fail","server":"ok","database":"unreachable"}`+"\n")
+		}
 	}))
 	defer srv.Close()
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
@@ -104,7 +107,8 @@ func TestHealthcheck(t *testing.T) {
 	}
 	status = http.StatusServiceUnavailable
 	var stderr bytes.Buffer
-	if code := run(t.Context(), []string{"healthcheck"}, io.Discard, &stderr, cfg); code != 1 || !strings.Contains(stderr.String(), "503") {
+	if code := run(t.Context(), []string{"healthcheck"}, io.Discard, &stderr, cfg); code != 1 ||
+		stderr.String() != `healthcheck: status 503: {"status":"fail","server":"ok","database":"unreachable"}`+"\n" {
 		t.Fatalf("unhealthy server: exit %d, stderr %q", code, stderr.String())
 	}
 	srv.Close()
