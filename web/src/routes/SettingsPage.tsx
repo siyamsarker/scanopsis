@@ -289,6 +289,7 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
     hintId,
     hasNote ? noteId : '',
     setting.locked ? lockId : '',
+    isUpdateSwitch ? statusId : '',
     error ? errorId : '',
   ]
     .filter(Boolean)

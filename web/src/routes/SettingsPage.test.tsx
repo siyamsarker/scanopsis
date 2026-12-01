@@ -713,6 +713,15 @@ describe('settings page', () => {
       expect(screen.getByRole('switch', { name: 'Check for new versions' })).toBeEnabled();
     });
 
+    it('announces the status line with the switch', async () => {
+      serve(check, updateStatus);
+      renderApp('/settings');
+      await screen.findByText(/^You run 0\.5\.0\. Newest version: 0\.6\.0\./);
+      expect(
+        screen.getByRole('switch', { name: 'Check for new versions' }),
+      ).toHaveAccessibleDescription(/You run 0\.5\.0\. Newest version: 0\.6\.0\. Checked .+ ago\./);
+    });
+
     it('opens the upgrade steps from Settings, for phones without the sidebar notice', async () => {
       serve(check, updateStatus);
       renderApp('/settings');

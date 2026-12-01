@@ -57,8 +57,29 @@ describe('update notice', () => {
     expect(within(dialog).getByText('./scripts/upgrade.sh 0.6.0')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: /copy/i })).toBeInTheDocument();
     expect(
-      within(dialog).getByText('It backs up, builds the new version, switches and checks it.'),
+      within(dialog).getByText('It builds the new version, backs up, switches and checks it.'),
     ).toBeInTheDocument();
+  });
+
+  it('links the upgrade guide of the newest version', async () => {
+    serve('admin');
+    renderApp('/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Scanopsis 0.6.0 is available' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Scanopsis 0.6.0 is available' });
+    const guide = within(dialog).getByRole('link', { name: 'Upgrade guide' });
+    expect(guide).toHaveAttribute(
+      'href',
+      'https://github.com/siyamsarker/scanopsis/blob/release/0.6.0/docs/versions.md#upgrade-with-one-command',
+    );
+    expect(guide).toHaveAttribute('target', '_blank');
+    expect(guide).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
+    const byHand = within(dialog).getByRole('link', { name: 'the steps by hand' });
+    expect(byHand).toHaveAttribute(
+      'href',
+      'https://github.com/siyamsarker/scanopsis/blob/release/0.6.0/docs/versions.md#upgrade-by-hand',
+    );
+    expect(byHand).toHaveAttribute('target', '_blank');
+    expect(byHand).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
   });
 
   it('keeps the same name on the collapsed sidebar', async () => {

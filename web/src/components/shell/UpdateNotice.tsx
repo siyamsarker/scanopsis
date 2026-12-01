@@ -9,6 +9,10 @@ import { CopyButton } from '../CopyButton';
 import { Dialog } from '../Dialog';
 import { Tooltip } from '../Tooltip';
 
+/** The upgrade guide on the branch of the newest version. */
+const versionsGuide = (latest: string) =>
+  `https://github.com/siyamsarker/scanopsis/blob/release/${latest}/docs/versions.md`;
+
 /** The name of the notice and of its dialog. */
 export const updateName = (status: UpdateStatus) => `Scanopsis ${status.latest} is available`;
 
@@ -40,7 +44,29 @@ export function UpdateDialog({
         <div>
           <CopyButton text={status.command} label="Copy command" />
         </div>
-        <p>It backs up, builds the new version, switches and checks it.</p>
+        <p>It builds the new version, backs up, switches and checks it.</p>
+        <p>
+          <a
+            href={`${versionsGuide(status.latest)}#upgrade-with-one-command`}
+            target="_blank"
+            rel="noreferrer"
+            className={linkClass}
+          >
+            Upgrade guide
+          </a>
+        </p>
+        <p className="text-body-s text-text-muted">
+          With docker run or Podman, follow{' '}
+          <a
+            href={`${versionsGuide(status.latest)}#upgrade-by-hand`}
+            target="_blank"
+            rel="noreferrer"
+            className={linkClass}
+          >
+            the steps by hand
+          </a>
+          .
+        </p>
       </div>
     </Dialog>
   );
