@@ -10,6 +10,7 @@ import { ApertureMark, Wordmark } from '../ApertureMark';
 import { Kbd } from '../inputs';
 import { Tooltip } from '../Tooltip';
 import { AccountMenu } from './AccountMenu';
+import { UpdateNotice } from './UpdateNotice';
 import { navFor, type NavItem } from './nav';
 import { isMac } from './shortcuts';
 
@@ -230,6 +231,7 @@ export function Sidebar({
             </button>
           </Tooltip>
         ) : null}
+        {user.role === 'admin' ? <UpdateNotice collapsed={collapsed} /> : null}
         <AccountMenu
           user={user}
           collapsed={collapsed}

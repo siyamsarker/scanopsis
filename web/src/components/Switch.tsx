@@ -7,11 +7,13 @@ export function Switch({
   checked,
   onChange,
   describedBy,
+  disabled = false,
 }: {
   id: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   describedBy?: string;
+  disabled?: boolean;
 }) {
   return (
     <span className="inline-flex min-h-10 items-center gap-3">
@@ -21,8 +23,9 @@ export function Switch({
         role="switch"
         aria-checked={checked}
         aria-describedby={describedBy}
+        disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-micro ease-enter pointer-coarse:h-7 pointer-coarse:w-12 ${
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-micro ease-enter disabled:cursor-not-allowed disabled:opacity-60 pointer-coarse:h-7 pointer-coarse:w-12 ${
           checked ? 'border-brand bg-brand' : 'border-line-strong bg-sunken'
         }`}
       >

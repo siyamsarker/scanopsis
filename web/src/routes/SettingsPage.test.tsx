@@ -670,6 +670,72 @@ describe('settings page', () => {
     expect(calls.some((c) => c.path === '/api/v1/settings')).toBe(false);
     expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
   });
+
+  describe('updates', () => {
+    const check = setting({
+      key: 'updates.check_enabled',
+      type: 'boolean',
+      description: 'Whether Scanopsis looks daily for a newer version.',
+      value: true,
+      env_var: 'SCANOPSIS_UPDATE_CHECK_ENABLED',
+    });
+    const updateStatus = {
+      enabled: true,
+      current: '0.5.0',
+      latest: '0.6.0',
+      available: true,
+      checked_at: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
+      error: '',
+      notes_url: 'https://example.com/releases/0.6.0',
+      command: 'sh upgrade.sh 0.6.0',
+    };
+
+    function serve(item: Setting, status: object) {
+      mockFetch(async (call) => {
+        if (call.path === '/api/v1/updates') return json(200, status);
+        return settingsApi(undefined, [item])(call);
+      });
+    }
+
+    it('shows the version, the newest one and when it was checked', async () => {
+      serve(check, updateStatus);
+      renderApp('/settings');
+      expect(await screen.findByRole('heading', { level: 2, name: 'Updates' })).toBeInTheDocument();
+      expect(
+        await screen.findByText(
+          (_, el) =>
+            el?.tagName === 'P' &&
+            /^You run 0\.5\.0\. Newest version: 0\.6\.0\. Checked .+ ago\.$/.test(
+              el.textContent ?? '',
+            ),
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: 'Check for new versions' })).toBeEnabled();
+    });
+
+    it('says when the check failed', async () => {
+      serve(check, { ...updateStatus, error: 'Could not check for new versions.' });
+      renderApp('/settings');
+      expect(await screen.findByText('Could not check for new versions.')).toBeInTheDocument();
+    });
+
+    it('says when the check is turned off', async () => {
+      serve({ ...check, value: false }, { ...updateStatus, enabled: false, latest: '' });
+      renderApp('/settings');
+      expect(await screen.findByText('Turned off.')).toBeInTheDocument();
+    });
+
+    it('disables a switch that the server turned off', async () => {
+      serve({ ...check, value: false, locked: true }, { ...updateStatus, enabled: false });
+      renderApp('/settings');
+      const toggle = await screen.findByRole('switch', { name: 'Check for new versions' });
+      expect(toggle).toBeDisabled();
+      expect(
+        screen.getByText('Turned off on the server with SCANOPSIS_UPDATE_CHECK_ENABLED=false.'),
+      ).toBeInTheDocument();
+      expect(toggle).toHaveAccessibleDescription(/Turned off on the server/);
+    });
+  });
 });
 
 function mockFetchAndRender() {

@@ -1,0 +1,74 @@
+// Copyright 2026 Siyam Sarker
+// SPDX-License-Identifier: Apache-2.0
+
+import { ArrowUpCircle } from 'lucide-react';
+import { useState } from 'react';
+import { useUpdates } from '../../api/hooks';
+import { iconButtonClass, linkClass } from '../../ui';
+import { CopyButton } from '../CopyButton';
+import { Dialog } from '../Dialog';
+import { Tooltip } from '../Tooltip';
+
+/**
+ * A quiet line above the account menu when a newer version exists. It is
+ * information, not a fault, so it uses the plain surface and the brand accent.
+ * Render it for admins only: the endpoint answers viewers with 403.
+ */
+export function UpdateNotice({ collapsed = false }: { collapsed?: boolean }) {
+  const updates = useUpdates();
+  const [open, setOpen] = useState(false);
+  const status = updates.data;
+  if (!status || !status.available || status.error) return null;
+
+  const name = `Scanopsis ${status.latest} is available`;
+  return (
+    <>
+      {collapsed ? (
+        <Tooltip content={name} side="right">
+          <button
+            type="button"
+            aria-label={name}
+            onClick={() => setOpen(true)}
+            className={`${iconButtonClass('ghost', 'md')} mx-auto text-brand`}
+          >
+            <ArrowUpCircle size={18} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </Tooltip>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="flex min-h-10 w-full items-center gap-2.5 rounded-inner border border-line bg-sunken px-3 text-left text-body-s text-text-muted transition-[border-color,color] duration-micro hover:border-line-strong hover:text-text"
+        >
+          <ArrowUpCircle
+            size={16}
+            strokeWidth={1.75}
+            aria-hidden="true"
+            className="shrink-0 text-brand"
+          />
+          <span className="min-w-0 flex-1">{name}</span>
+        </button>
+      )}
+      <Dialog open={open} onOpenChange={setOpen} title={name}>
+        <div className="flex flex-col gap-3">
+          <p>You run {status.current}.</p>
+          {status.notes_url ? (
+            <p>
+              <a href={status.notes_url} target="_blank" rel="noreferrer" className={linkClass}>
+                Read what changes
+              </a>
+            </p>
+          ) : null}
+          <p>Run this on the server, in the folder that holds your compose file:</p>
+          <pre className="overflow-x-auto rounded-inner border border-line bg-sunken p-3 font-mono text-small text-text">
+            <code>{status.command}</code>
+          </pre>
+          <div>
+            <CopyButton text={status.command} label="Copy command" />
+          </div>
+          <p>It backs up, builds the new version, switches and checks it.</p>
+        </div>
+      </Dialog>
+    </>
+  );
+}

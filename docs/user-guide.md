@@ -516,6 +516,18 @@ tour; the linked guides give the steps.
   signed in stay signed in until their session ends. **GitLab sign-up**
   decides whether GitLab users nobody added get a Viewer account at the first
   sign-in.
+  **Updates** has one switch, **Check for new versions**, and a line under it:
+  "You run 0.5.0. Newest version: 0.6.0. Checked 3 hours ago.", "Could not
+  check for new versions." or "Turned off." If the server turns the check off
+  with `SCANOPSIS_UPDATE_CHECK_ENABLED=false`, the switch is disabled and says
+  so.
+- **Update notice**: when a newer version exists, admins see **Scanopsis
+  0.6.0 is available** above the account menu in the sidebar (an arrow icon
+  with the same name when the sidebar is narrow). Select it to see the version
+  you run, a **Read what changes** link and the command that upgrades, with
+  **Copy command**. The upgrade backs up, builds the new version, switches and
+  checks it. Viewers never see the notice. No notice shows while the check is
+  off or has failed.
 
 ## Common jobs
 

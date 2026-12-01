@@ -8,6 +8,7 @@ import {
   SettingsValidationError,
   useMe,
   useSettings,
+  useUpdates,
   useUpdateSettings,
   type Setting,
   type SettingValue,
@@ -95,7 +96,13 @@ function Control({
   };
   if (setting.type === 'boolean') {
     return (
-      <Switch id={id} checked={value === true} onChange={onChange} describedBy={describedBy} />
+      <Switch
+        id={id}
+        checked={value === true}
+        onChange={onChange}
+        describedBy={describedBy}
+        disabled={setting.locked}
+      />
     );
   }
   if (setting.type === 'string_list') {
@@ -191,6 +198,30 @@ function gitlabConfigured(settings: Setting[]): boolean {
   return saved('gitlab.url') && saved('gitlab.client_id') && saved('gitlab.client_secret');
 }
 
+/** What the last check found, under the update switch. */
+function UpdateStatusLine({ id }: { id: string }) {
+  const updates = useUpdates();
+  const status = updates.data;
+  if (!status) return null;
+  let text;
+  if (!status.enabled) text = 'Turned off.';
+  else if (status.error) text = status.error;
+  else if (!status.latest || !status.checked_at) text = `You run ${status.current}.`;
+  else {
+    text = (
+      <>
+        You run {status.current}. Newest version: {status.latest}.{' '}
+        <When at={status.checked_at} prefix="Checked" />.
+      </>
+    );
+  }
+  return (
+    <p id={id} className="text-small text-text-muted">
+      {text}
+    </p>
+  );
+}
+
 function Warning({ id, children }: { id: string; children: string }) {
   return (
     <p id={id} className="flex items-start gap-2 text-small text-text">
@@ -223,6 +254,9 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
   const hintId = `${id}-hint`;
   const noteId = `${id}-note`;
   const errorId = `${id}-error`;
+  const lockId = `${id}-lock`;
+  const statusId = `${id}-status`;
+  const isUpdateSwitch = setting.key === 'updates.check_enabled';
   const changed = draft !== undefined || willReset;
   const turningOff = original === true && draft === false;
   const disablingLocal = setting.key === 'auth.local_login_enabled' && turningOff;
@@ -233,7 +267,12 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
   const gitlabNotActive = isGitLabSwitch && !willReset && current === true && !gitlabReady;
   // At most one note shows at a time; the control announces it with the help text.
   const hasNote = disablingLocal || disablingGitLab || gitlabNotActive;
-  const describedBy = [hintId, hasNote ? noteId : '', error ? errorId : '']
+  const describedBy = [
+    hintId,
+    hasNote ? noteId : '',
+    setting.locked ? lockId : '',
+    error ? errorId : '',
+  ]
     .filter(Boolean)
     .join(' ');
 
@@ -312,6 +351,12 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
             GitLab section.
           </p>
         ) : null}
+        {setting.locked ? (
+          <p id={lockId} className="text-small text-text-muted">
+            Turned off on the server with {setting.env_var}=false.
+          </p>
+        ) : null}
+        {isUpdateSwitch ? <UpdateStatusLine id={statusId} /> : null}
         {error ? <Problem id={errorId}>{error}</Problem> : null}
         {setting.source === 'ui' || changed ? (
           <div className="flex flex-wrap items-center gap-2">

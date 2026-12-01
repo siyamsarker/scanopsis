@@ -13,6 +13,7 @@ export const settingGroups = [
   { id: 'sonarqube', title: 'SonarQube', lead: 'The server analyses are read from.' },
   { id: 'uploads', title: 'Scan uploads', lead: 'Which pipelines may send Trivy reports.' },
   { id: 'retention', title: 'Retention', lead: 'How long scan history is kept.' },
+  { id: 'updates', title: 'Updates', lead: 'Whether Scanopsis looks for new versions.' },
 ] as const;
 
 export type SettingGroup = (typeof settingGroups)[number]['id'];
@@ -23,6 +24,7 @@ export function groupOf(key: string): SettingGroup {
   if (key.startsWith('ingest.')) return 'uploads';
   if (key.startsWith('sonar.')) return 'sonarqube';
   if (key.startsWith('retention.')) return 'retention';
+  if (key.startsWith('updates.')) return 'updates';
   return 'sign-in';
 }
 
@@ -44,6 +46,7 @@ export const settingLabels: Record<string, string> = {
   'sonar.webhook_secret': 'Webhook secret',
   'sonar.sync_interval': 'Sync interval',
   'retention.days': 'Keep scan history for',
+  'updates.check_enabled': 'Check for new versions',
 };
 
 /** The short label of a setting, or its key when it has none. */

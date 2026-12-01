@@ -140,6 +140,20 @@ export type SettingValue = components['schemas']['SettingUpdate'][string];
 
 const settingsKey = ['settings'] as const;
 
+export type UpdateStatus = components['schemas']['UpdateStatus'];
+
+const updatesRefetchMs = 60 * 60 * 1000;
+
+/** Whether a newer version exists. Admins only: viewers get 403, so they must not ask. */
+export function useUpdates(enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ['updates'] as const,
+    queryFn: async () => unwrap(await api.GET('/api/v1/updates')),
+    refetchInterval: updatesRefetchMs,
+  });
+}
+
 export function useSettings(enabled = true) {
   return useQuery({
     enabled,
