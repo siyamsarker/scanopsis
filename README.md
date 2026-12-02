@@ -7,7 +7,7 @@
 **Code quality and container security for every service, in one view.**<br>
 SonarQube and Trivy results from your GitLab CI/CD pipelines, side by side.
 
-[![Version](https://img.shields.io/badge/version-0.5.0-4f46e5?style=flat-square)](docs/versions.md)
+[![Version](https://img.shields.io/badge/version-0.6.0-4f46e5?style=flat-square)](docs/versions.md)
 [![License](https://img.shields.io/badge/license-Apache%202.0-2E8B57?style=flat-square)](LICENSE)
 
 [Quick start](#quick-start) · [Documentation](#documentation) · [Screenshots](#screenshots) · [Report a problem](https://github.com/siyamsarker/scanopsis/issues)
@@ -25,8 +25,8 @@ instead of clicking through job logs and SonarQube projects.
 
 ![The service dashboard of payments-api in the dark theme: a risk ring around the risk score with the failed quality gate, a one-line verdict of what changed since the previous pipeline, and the pipeline strip with new and fixed findings per pipeline, gate results and coverage on new code](docs/images/service-dark.png)
 
-> **Status:** install **0.5.0**, the newest version (branch `release/0.5.0`,
-> tag `v0.5.0`). It is an early version: every feature below works and is
+> **Status:** install **0.6.0**, the newest version (branch `release/0.6.0`,
+> tag `v0.6.0`). It is an early version: every feature below works and is
 > tested end to end, but the accuracy check against real pipeline data is
 > still open. Deploy the version branch, never `main`, which is development
 > code.
@@ -172,12 +172,12 @@ Node.js 26 as well.
 ## Quick start
 
 Scanopsis publishes no container image. You build it from the newest
-**version branch**, `release/0.5.0`, never from `main`:
+**version branch**, `release/0.6.0`, never from `main`:
 
 ```sh
-git clone --branch release/0.5.0 --depth 1 https://github.com/siyamsarker/scanopsis.git
+git clone --branch release/0.6.0 --depth 1 https://github.com/siyamsarker/scanopsis.git
 cd scanopsis
-make image IMAGE=scanopsis:v0.5.0
+make image IMAGE=scanopsis:v0.6.0
 cd deploy/compose
 ```
 
@@ -190,7 +190,7 @@ Then:
    `sudo install -d -m 700 -o 65532 -g 65532 backups` for the backups. On
    macOS with Docker Desktop: `mkdir -p data/postgres backups`.
 3. Copy `.env.example` to `.env` and set `SCANOPSIS_PUBLIC_URL`. It already
-   runs the image you built, `scanopsis:v0.5.0`.
+   runs the image you built, `scanopsis:v0.6.0`.
 4. Run `docker compose up -d`.
 5. Read the one-time setup token from the log and create the first
    administrator in the browser.
@@ -226,15 +226,16 @@ takes about 15 minutes. Then connect your pipelines with the
 
 ## Versions and upgrading
 
-The newest version is **0.5.0**. Each version is a branch, such as
-`release/0.5.0`, with a tag, such as `v0.5.0`, and never changes once
+The newest version is **0.6.0**. Each version is a branch, such as
+`release/0.6.0`, with a tag, such as `v0.6.0`, and never changes once
 published. `main` is development code.
 
-Already running Scanopsis? Upgrade to 0.5.0 from any older version in one
-step: back up, build the 0.5.0 image and point `SCANOPSIS_IMAGE` at it.
-Scanopsis updates the database when it starts, and a version before 0.4.0
-first needs its database moved into a folder (the versions guide shows how).
-The [versions guide](docs/versions.md) lists what to check for the version you
+Already running Scanopsis? Upgrade to 0.6.0 from any older version in one
+step: back up, build the 0.6.0 image and point `SCANOPSIS_IMAGE` at it. From
+0.5.0 the database does not change. From an older version, Scanopsis updates
+the database when it starts, and a version before 0.4.0 first needs its
+database moved into a folder (the versions guide shows how). The
+[versions guide](docs/versions.md) lists what to check for the version you
 run, and how to roll back.
 
 From 0.6.0 on, a Docker Compose installation upgrades with one command in the
@@ -245,9 +246,9 @@ start. `./scripts/upgrade.sh rollback` goes back later.
 An installation that runs 0.5.0 starts it once with the command in
 [first upgrade from 0.5.0](docs/versions.md#first-upgrade-from-050).
 
-The branches of older versions (0.1.0, 0.2.0, 0.3.0, 0.4.0, 0.4.1, 0.4.2 and
-0.4.3) stay on GitHub only as a record. They receive no fixes, so do not
-install them.
+The branches of older versions (0.1.0, 0.2.0, 0.3.0, 0.4.0, 0.4.1, 0.4.2,
+0.4.3 and 0.5.0) stay on GitHub only as a record. They receive no fixes, so do
+not install them.
 
 ## Security
 

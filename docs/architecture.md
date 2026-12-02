@@ -17,20 +17,21 @@ Scanopsis has two parts that run:
 
 | Part | What it is | What it keeps |
 | --- | --- | --- |
-| Scanopsis | One Go binary. It serves the JSON API, the web interface (embedded in the binary) and the health probes, and it runs the background jobs. | The backup files, in the folder `/var/lib/scanopsis/backups`. Everything else is in PostgreSQL, except a few things in memory, see [Run one server per database](#run-one-server-per-database). |
+| Scanopsis | One Go binary. It serves the JSON API, the web interface (embedded in the binary) and the health check, and it runs the background jobs. | The backup files, in the folder `/var/lib/scanopsis/backups`. Everything else is in PostgreSQL, except a few things in memory, see [Run one server per database](#run-one-server-per-database). |
 | PostgreSQL | The only datastore: users, sessions, settings, services, scans, findings, SonarQube analyses and the audit log. | Everything. Back it up, on the Backups page or with `pg_dump`. |
 
 The binary has two more modes: `scanopsis admin ...` for account recovery and
 report export (see [operations](operations.md)), and `scanopsis healthcheck`,
 which the container health check runs.
 
-Scanopsis talks to three outside systems:
+Scanopsis talks to four outside systems:
 
 | System | Direction | Why |
 | --- | --- | --- |
 | GitLab | Scanopsis calls GitLab | To sign users in with OpenID Connect, to read a user's groups, and to download the public keys that check CI ID tokens. |
 | GitLab CI jobs | Jobs call Scanopsis | To upload Trivy reports. |
 | SonarQube | Both ways | SonarQube calls the webhook after an analysis. Scanopsis calls the SonarQube Web API to read the results. |
+| GitHub | Scanopsis calls GitHub | To learn whether a newer version exists, once a day, while the update check is on. See [security](security.md#the-update-check). |
 
 Scanopsis never calls the GitLab API with a stored access token, see [Key design
 decisions](#key-design-decisions).
@@ -218,6 +219,7 @@ All jobs run inside the Scanopsis process. There is no separate worker.
 | SonarQube workers | All the time | Four workers process queued webhook deliveries. Up to 500 wait. A delivery that finds the queue full stays pending for the next sync. |
 | SonarQube sync | Every sync interval (default 15 minutes, at least 1 minute), checked every 10 seconds | Reads the newest analysis of every linked project. Marks deliveries pending for more than 10 minutes as interrupted. Stops early when SonarQube does not answer. Holds an advisory lock on a connection of its own, and no pooled connection while it calls SonarQube. |
 | Retention | One minute after start, then every 24 hours | Deletes scans, SonarQube analyses and deliveries older than the retention period (default 90 days), but keeps the current scans and the latest analysis of every service. Empties the stored original report of a scan that is not current after 30 days. Deletes audit events after 365 days, or after the retention period if that is longer. A run that deletes anything writes an audit event. See [operations](operations.md). |
+| Update check | One minute after start, then every 24 hours, while the setting is on | Asks GitHub for the version branches and keeps the newest number in memory for `GET /api/v1/updates`. A failed check logs a warning and changes nothing else. |
 | Backup schedule | At the times set on the Backups page, in the time zone set there; the clock is checked at least once a minute | Takes a scheduled backup, then deletes scheduled backups older than the keep period, except the newest. The result of the last run is kept in the backup folder, so a failure survives a restart. |
 
 ## Artifact identity
