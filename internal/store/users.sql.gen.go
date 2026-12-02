@@ -404,11 +404,14 @@ func (q *Queries) ListGitLabUsersByGitLabID(ctx context.Context, gitlabUserID pg
 }
 
 const listGitLabUsersByUsername = `-- name: ListGitLabUsersByUsername :many
-SELECT id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer FROM users WHERE source = 'gitlab' AND username = $1 ORDER BY id
+SELECT id, source, gitlab_user_id, username, name, email, role, password_hash, created_at, last_login_at, must_change_password, totp_secret_enc, totp_enabled_at, totp_last_step, mfa_failed_attempts, disabled_at, gitlab_issuer FROM users WHERE source = 'gitlab' AND lower(username) = lower($1) ORDER BY id
 `
 
-func (q *Queries) ListGitLabUsersByUsername(ctx context.Context, username string) ([]User, error) {
-	rows, err := q.db.Query(ctx, listGitLabUsersByUsername, username)
+// ListGitLabUsersByUsername matches the username in any letter case, as
+// GitLab and the GitLab sign-in do, so the command line finds every account
+// with that name, waiting or signed in, and asks which one is meant.
+func (q *Queries) ListGitLabUsersByUsername(ctx context.Context, lower string) ([]User, error) {
+	rows, err := q.db.Query(ctx, listGitLabUsersByUsername, lower)
 	if err != nil {
 		return nil, err
 	}

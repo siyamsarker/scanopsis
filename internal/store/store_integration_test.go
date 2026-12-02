@@ -357,6 +357,11 @@ func TestUpsertGitLabUser(t *testing.T) {
 		if err != nil || len(byName) != 2 {
 			t.Errorf("by name: %d users, %v", len(byName), err)
 		}
+		// GitLab usernames do not depend on letter case, and sign-in
+		// matches them in any case, so the lookup does too.
+		if byCase, err := q.ListGitLabUsersByUsername(ctx, "SAME"); err != nil || len(byCase) != 2 {
+			t.Errorf("by name in another case: %d users, %v", len(byCase), err)
+		}
 		byID, err := q.ListGitLabUsersByGitLabID(ctx, pgtype.Int8{Int64: 16, Valid: true})
 		if err != nil || len(byID) != 2 || byID[0].ID != admin.ID {
 			t.Errorf("by GitLab id: %+v, %v", byID, err)

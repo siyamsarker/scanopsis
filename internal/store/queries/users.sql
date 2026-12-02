@@ -7,8 +7,11 @@ SELECT * FROM users WHERE id = $1;
 -- name: GetLocalUserByUsername :one
 SELECT * FROM users WHERE source = 'local' AND username = $1;
 
+-- ListGitLabUsersByUsername matches the username in any letter case, as
+-- GitLab and the GitLab sign-in do, so the command line finds every account
+-- with that name, waiting or signed in, and asks which one is meant.
 -- name: ListGitLabUsersByUsername :many
-SELECT * FROM users WHERE source = 'gitlab' AND username = $1 ORDER BY id;
+SELECT * FROM users WHERE source = 'gitlab' AND lower(username) = lower($1) ORDER BY id;
 
 -- name: ListGitLabUsersByGitLabID :many
 SELECT * FROM users WHERE source = 'gitlab' AND gitlab_user_id = $1 ORDER BY id;

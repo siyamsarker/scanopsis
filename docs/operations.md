@@ -170,7 +170,7 @@ Write an `<account>` in one of these ways. The prefix is required.
 | Form | Which account |
 |---|---|
 | `local:<username>` | The local account with that name. |
-| `gitlab:<username>` | The GitLab account with that name, also one an administrator added that has not signed in yet. If users of two GitLab instances share the name, the command changes nothing and lists them, each as `gitlab-id:<n>`, or as `id:<n>` for one that has not signed in yet. |
+| `gitlab:<username>` | The GitLab account with that name in any letter case, also one an administrator added that has not signed in yet. If several accounts have the name (users of two GitLab instances, or a user who renamed themselves to a name an administrator added), the command changes nothing and lists them, each as `gitlab-id:<n>`, or as `id:<n>` for one that has not signed in yet. |
 | `gitlab-id:<n>` | The GitLab account with GitLab user ID `n` (shown on the user's GitLab profile). |
 | `id:<n>` | The account with Scanopsis user ID `n`, as in `GET /api/v1/users`. |
 
