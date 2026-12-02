@@ -46,6 +46,23 @@ func TestValidatePath(t *testing.T) {
 	}
 }
 
+// TestValidateNameRefusesControlCharacters: a service name is text people
+// read, so control characters are refused with a clear message instead of
+// failing in the database.
+func TestValidateNameRefusesControlCharacters(t *testing.T) {
+	for _, name := range []string{"pay\x00ments", "pay\nments", "tab\there", "del\x7f", "bad\xffutf8"} {
+		err := validateName(name)
+		if err == nil || err.Error() != "name must not contain control characters" {
+			t.Errorf("validateName(%q) = %v", name, err)
+		}
+	}
+	for _, name := range []string{"payments", "Payments API", "Zahlungsdienst äöü"} {
+		if err := validateName(name); err != nil {
+			t.Errorf("validateName(%q) = %v, want nil", name, err)
+		}
+	}
+}
+
 func TestValidateCreate(t *testing.T) {
 	name, key, err := validateCreate("platform/payments-api", nil, nil)
 	if err != nil || name != "payments-api" || key != nil {

@@ -38,9 +38,14 @@ func validatePath(p string) error {
 	return nil
 }
 
+// validateName checks a service name: 1 to 200 characters of readable text.
+// Spaces are allowed; control characters, such as NUL, are not.
 func validateName(n string) error {
-	if strings.TrimSpace(n) == "" || utf8.RuneCountInString(n) > maxName {
+	switch {
+	case strings.TrimSpace(n) == "" || utf8.RuneCountInString(n) > maxName:
 		return errors.New("name must be 1 to 200 characters")
+	case !utf8.ValidString(n) || strings.IndexFunc(n, unicode.IsControl) >= 0:
+		return errors.New("name must not contain control characters")
 	}
 	return nil
 }
