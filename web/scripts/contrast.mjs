@@ -86,10 +86,8 @@ export function pairs(t) {
     add(`text-faint on ${s}`, t['text-faint'], t[s], 4.5);
     for (const sev of SEVERITIES) add(`sev-${sev}-text on ${s}`, t[`sev-${sev}-text`], t[s], 4.5);
     add(`ok-text on ${s}`, t['ok-text'], t[s], 4.5);
-    add(`brand (focus ring) on ${s}`, t.brand, t[s], 3);
-  }
-  for (const s of ['bg', 'surface']) {
     add(`line-strong (control border) on ${s}`, t['line-strong'], t[s], 3);
+    add(`brand (focus ring) on ${s}`, t.brand, t[s], 3);
   }
   for (const s of PANELS) {
     add(`brand (link text) on ${s}`, t.brand, t[s], 4.5);
