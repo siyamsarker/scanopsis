@@ -8,6 +8,7 @@ import {
   SEVERITIES,
   type GateState,
   type PipelinePoint,
+  type Severity,
   type SeverityCounts,
 } from '../../viz';
 
@@ -231,6 +232,21 @@ export function verdictTone(input: Pick<VerdictInput, 'gate' | 'counts'>): Verdi
   if (input.counts === null) return input.gate === 'fail' ? 'fail' : 'none';
   if (input.gate === 'fail' || (input.counts.critical ?? 0) > 0) return 'fail';
   if ((input.counts.high ?? 0) > 0) return 'warn';
+  return 'ok';
+}
+
+export type BandTone = Severity | 'ok' | 'none';
+
+/**
+ * The tone of the service header line: the worst open severity, --ok when
+ * the gate passed with nothing open, nothing when there is no verdict. A
+ * failed gate with nothing open still reads as critical, as the verdict
+ * tone does.
+ */
+export function bandTone(input: Pick<VerdictInput, 'gate' | 'counts'>): BandTone {
+  if (input.counts === null) return input.gate === 'fail' ? 'critical' : 'none';
+  for (const s of SEVERITIES) if ((input.counts[s] ?? 0) > 0) return s;
+  if (input.gate === 'fail') return 'critical';
   return 'ok';
 }
 

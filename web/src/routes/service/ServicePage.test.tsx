@@ -263,6 +263,32 @@ describe('service dashboard', () => {
     );
   });
 
+  it('marks the header with the worst open severity and no tinted background', async () => {
+    setup();
+    const band = await screen.findByTestId('verdict-band');
+    expect(band).toHaveAttribute('data-tone', 'critical');
+    expect(band.className).not.toMatch(/tint|wash|bg-sev|bg-\[/);
+  });
+
+  it('marks the header ok when nothing is open and the gate passed', async () => {
+    const none = counts();
+    setup('/services/7', {
+      overrides: (call) => {
+        if (call.path.startsWith('/api/v1/services/7/overview'))
+          return json(200, {
+            ...overview,
+            counts: none,
+            artifacts: [scan(11, { counts: none, secrets: 0 })],
+          });
+        if (call.path.startsWith('/api/v1/services/7/sonar'))
+          return json(200, { ...sonar, latest: { ...sonar.latest, quality_gate_status: 'OK' } });
+        return undefined;
+      },
+    });
+    const band = await screen.findByTestId('verdict-band');
+    await waitFor(() => expect(band).toHaveAttribute('data-tone', 'ok'));
+  });
+
   it('switches the branch, refetching with it and writing it to the URL', async () => {
     const { calls } = setup();
     await screen.findByTestId('verdict');

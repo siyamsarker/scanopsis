@@ -11,15 +11,8 @@ import { formatExactTime, relativeTime, safeExternalUrl } from '../../format';
 import { buttonClass } from '../../ui';
 import { RiskIris, type GateState } from '../../viz';
 import { projectUrlFrom, findingsHref } from './links';
-import { verdictSentence, verdictTone, type VerdictInput } from './model';
+import { bandTone, verdictSentence, type VerdictInput } from './model';
 import { describeRefSource, refChoices } from './refSource';
-
-const TONE_CLASS = {
-  fail: 'tone-fail',
-  warn: 'tone-high',
-  ok: 'tone-ok',
-  none: 'tone-neutral',
-} as const;
 
 function When({ at, children }: { at: string; children: string }) {
   return (
@@ -67,7 +60,7 @@ export function VerdictBand({
     links.data?.pipeline_url ?? links.data?.commit_url ?? links.data?.job_url,
   );
   const sonarUrl = safeExternalUrl(sonar?.project_url);
-  const tone = verdictTone(verdict);
+  const tone = bandTone(verdict);
 
   function selectRef(next: string) {
     const copy = new URLSearchParams(params);
@@ -78,8 +71,9 @@ export function VerdictBand({
   return (
     <section
       aria-labelledby="service-title"
-      className={`${TONE_CLASS[tone]} relative -mx-4 mb-10 border-y border-[color-mix(in_srgb,var(--tone)_26%,var(--line))] bg-[color-mix(in_srgb,var(--tone)_6%,var(--bg))] px-4 py-6 sm:-mx-6 sm:px-6 sm:py-8 lg:-mx-8 lg:px-8`}
-      data-verdict={tone}
+      className="verdict-band relative -mx-4 mb-10 border-y border-line bg-surface px-4 py-6 sm:-mx-6 sm:px-6 sm:py-8 lg:-mx-8 lg:px-8"
+      data-testid="verdict-band"
+      data-tone={tone}
     >
       <div className="flex flex-col gap-6 md:flex-row md:items-center md:gap-8">
         <RiskIris
