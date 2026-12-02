@@ -42,9 +42,11 @@ type userStore struct {
 	err      error
 	disabled bool
 	// bound reports the sign-in as the first of a user an administrator
-	// added; created reports an account made by sign-up.
+	// added; created reports an account made by sign-up; paused reports a
+	// waiting row that the sign-in disabled.
 	bound   bool
 	created bool
+	paused  *store.User
 }
 
 func (s *userStore) SignInGitLabUser(_ context.Context, in store.GitLabSignIn) (store.GitLabSignInResult, error) {
@@ -58,7 +60,7 @@ func (s *userStore) SignInGitLabUser(_ context.Context, in store.GitLabSignIn) (
 	if s.disabled {
 		u.DisabledAt = pgtype.Timestamptz{Time: time.Unix(1, 0), Valid: true}
 	}
-	return store.GitLabSignInResult{User: u, Bound: s.bound, Created: s.created}, nil
+	return store.GitLabSignInResult{User: u, Bound: s.bound, Created: s.created, Paused: s.paused}, nil
 }
 
 type sessions struct {
@@ -765,6 +767,25 @@ func TestSignUpIsAudited(t *testing.T) {
 	e.users.created = true
 	e.wantRedirect(e.signIn(""), "/")
 	if len(e.audit.events) != 1 || e.audit.events[0].Action != "login.succeeded" || e.audit.events[0].Detail["created"] != true {
+		t.Fatalf("audit = %+v", e.audit.events)
+	}
+}
+
+// TestPausedWaitingRowIsAudited records, as done by Scanopsis, the waiting
+// row a sign-in disabled because a GitLab user who already has an account
+// now has its username.
+func TestPausedWaitingRowIsAudited(t *testing.T) {
+	e := newEnv(t, nil)
+	e.users.paused = &store.User{ID: 7, Source: "gitlab", Username: "alice"}
+	e.wantRedirect(e.signIn(""), "/")
+	if len(e.audit.events) != 2 {
+		t.Fatalf("audit = %+v", e.audit.events)
+	}
+	want := event{"system", "user.disabled", map[string]any{
+		"user_id": int64(7), "username": "alice", "source": "gitlab",
+		"reason": "a GitLab user who already has an account signed in with this username; enable it once it belongs to the right person",
+	}}
+	if !reflect.DeepEqual(e.audit.events[0], want) || e.audit.events[1].Action != "login.succeeded" {
 		t.Fatalf("audit = %+v", e.audit.events)
 	}
 }

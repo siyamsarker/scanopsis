@@ -280,23 +280,36 @@ func TestSignInGitLabUser(t *testing.T) {
 		ada := upsert(t, q, 5, "ada")
 		erin := addPending(t, pool, testIssuer, "erin", store.RoleAdmin)
 		// ada renamed herself erin in GitLab: she already has an account,
-		// which keeps its role. The row an administrator added for erin
-		// stays as it is: a renamed user can neither take its role nor
-		// remove it.
+		// which keeps its role. The row an administrator added for erin is
+		// kept but paused (disabled): a renamed user can neither take its
+		// role nor remove it, and a later holder of the name cannot get it
+		// until an administrator checked and enabled it again.
 		r, err := signIn(t, pool, 5, "Erin", false)
-		if err != nil || r.User.ID != ada.ID || r.User.Username != "Erin" || r.User.Role != store.RoleViewer || r.Bound {
+		if err != nil || r.User.ID != ada.ID || r.User.Username != "Erin" || r.User.Role != store.RoleViewer || r.Bound ||
+			r.Paused == nil || r.Paused.ID != erin.ID {
 			t.Fatalf("result %+v, %v", r, err)
 		}
-		if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1 AND gitlab_user_id IS NULL AND role = 'admin' AND disabled_at IS NULL", erin.ID); n != 1 {
-			t.Fatal("the waiting row was changed or removed")
+		if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1 AND gitlab_user_id IS NULL AND role = 'admin' AND disabled_at IS NOT NULL", erin.ID); n != 1 {
+			t.Fatal("the waiting row was not kept and paused")
 		}
-		// Once the name is free again, the next GitLab user who signs in
-		// with it gets the waiting row, as for any added username.
+		// A paused row is paused once, not again at every sign-in.
+		if r, err := signIn(t, pool, 5, "Erin", false); err != nil || r.Paused != nil {
+			t.Fatalf("second sign-in: %+v, %v", r, err)
+		}
+		// ada gives the name up; the next GitLab user with it is refused
+		// as long as the row is paused, and nothing is tied.
 		if _, err := signIn(t, pool, 5, "ada", false); err != nil {
 			t.Fatal(err)
 		}
+		if r, err := signIn(t, pool, 13, "erin", false); err != nil || r.Bound || r.User.ID != erin.ID || !r.User.DisabledAt.Valid {
+			t.Fatalf("sign-in while paused: %+v, %v", r, err)
+		}
+		// An administrator enables it again; then the next sign-in ties it.
+		if _, err := store.SetUserDisabled(ctx, pool, erin.ID, false, bothOn, nil); err != nil {
+			t.Fatal(err)
+		}
 		if r, err := signIn(t, pool, 13, "erin", false); err != nil || !r.Bound || r.User.ID != erin.ID || r.User.Role != store.RoleAdmin {
-			t.Fatalf("bind after the rename: %+v, %v", r, err)
+			t.Fatalf("bind after enabling: %+v, %v", r, err)
 		}
 	})
 

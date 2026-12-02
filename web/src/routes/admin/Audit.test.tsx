@@ -445,6 +445,14 @@ describe('audit wording', () => {
       }),
     ).toBe('deleted erin, the GitLab user with this username already has an account');
     expect(describeEvent('user.deleted', {}).used).toContain('reason');
+    // A waiting GitLab user paused by the server, with the reason.
+    expect(
+      sentence('user.disabled', {
+        username: 'erin',
+        reason: 'a GitLab user who already has an account signed in with this username',
+      }),
+    ).toBe('disabled erin, a GitLab user who already has an account signed in with this username');
+    expect(describeEvent('user.disabled', {}).used).toContain('reason');
     expect(auditActions['user.updated']).toBe('User updated');
   });
 

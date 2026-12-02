@@ -58,6 +58,9 @@ type GitLabUserStore interface {
 	SignInGitLabUser(ctx context.Context, in store.GitLabSignIn) (store.GitLabSignInResult, error)
 }
 
+// actorSystem names the server itself in the audit log.
+const actorSystem = "system"
+
 // GitLabOptions configures GitLab sign-in.
 type GitLabOptions struct {
 	// IssuerURL is the GitLab base URL, which is also the OpenID Connect issuer.
@@ -402,6 +405,12 @@ func (g *GitLab) complete(w http.ResponseWriter, r *http.Request) (string, *fail
 	}
 	if err != nil {
 		return fail(loginFailed, fmt.Errorf("store user: %w", err))
+	}
+	if p := res.Paused; p != nil {
+		g.audit.Record(r.Context(), actorSystem, audit.ActionUserDisabled, map[string]any{
+			"user_id": p.ID, "username": p.Username, "source": p.Source,
+			"reason": "a GitLab user who already has an account signed in with this username; enable it once it belongs to the right person",
+		})
 	}
 	user := res.User
 	if user.DisabledAt.Valid {

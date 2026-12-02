@@ -221,9 +221,10 @@ export function describeEvent(action: string, d: Detail): Described {
           <>
             disabled <Strong>{username}</Strong>
             {forced}
+            {reason}
           </>
         ),
-        used: ['username', 'user_id', 'source', 'forced'],
+        used: ['username', 'user_id', 'source', 'forced', 'reason'],
       };
     case 'user.enabled':
       return {

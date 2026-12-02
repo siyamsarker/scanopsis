@@ -188,11 +188,12 @@ entry that is still waiting with **Delete user** if it is wrong. Scanopsis
 refuses to add a username that a GitLab user of the same GitLab URL already
 has in Scanopsis, waiting or signed in. If someone who already has an account
 renames themselves in GitLab to a username an administrator added, they keep
-their own account and its role at the next sign-in, and the added entry stays
-as it is: renaming in GitLab can neither take its role nor remove it. The
-Users page then shows both with that username. The entry waits for the next
-GitLab user without an account who signs in with that username; delete it if
-it is no longer wanted.
+their own account and its role at the next sign-in, and Scanopsis disables the
+added entry: renaming in GitLab can neither take its role nor remove it, and
+nobody can use it until an administrator checked it. The audit log records
+that as disabled by Scanopsis, with the reason, and the Users page shows both
+with that username. Once the name belongs to the person you meant, enable the
+entry; delete it if it is no longer wanted.
 
 An entry that is still waiting can be made admin or viewer, disabled, enabled
 and deleted. It has no two-factor setup yet. A disabled entry keeps waiting:
