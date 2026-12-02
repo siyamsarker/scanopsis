@@ -195,7 +195,13 @@ const STATUS_TOKENS = [
   'sev-medium',
   'sev-low',
   'sev-unknown',
+  'sev-critical-text',
+  'sev-high-text',
+  'sev-medium-text',
+  'sev-low-text',
+  'sev-unknown-text',
   'ok',
+  'ok-text',
   'fail',
   'warn',
 ] as const;
@@ -219,7 +225,13 @@ const swatchClass: Record<string, string> = {
   'sev-medium': 'bg-sev-medium',
   'sev-low': 'bg-sev-low',
   'sev-unknown': 'bg-sev-unknown',
+  'sev-critical-text': 'bg-sev-critical-text',
+  'sev-high-text': 'bg-sev-high-text',
+  'sev-medium-text': 'bg-sev-medium-text',
+  'sev-low-text': 'bg-sev-low-text',
+  'sev-unknown-text': 'bg-sev-unknown-text',
   ok: 'bg-ok',
+  'ok-text': 'bg-ok-text',
   fail: 'bg-fail',
   warn: 'bg-warn',
 };
@@ -271,7 +283,7 @@ function Tokens() {
           ))}
         </ul>
       </Panel>
-      <Panel title="Severity and status (always with a shape and a word)">
+      <Panel title="Severity and status (fills, then text colours; always with a shape and a word)">
         <ul className="flex flex-wrap gap-3">
           {STATUS_TOKENS.map((token) => (
             <li key={token} className="flex items-center gap-2">
@@ -282,7 +294,10 @@ function Tokens() {
         </ul>
         <div className="mt-4 flex flex-wrap items-center gap-4">
           {SEVERITY_ORDER.map((s) => (
-            <span key={s} className="inline-flex items-center gap-1.5 text-body-s text-text-muted">
+            <span
+              key={s}
+              className={`tone-${s} tone-fg inline-flex items-center gap-1.5 text-body-s font-medium`}
+            >
               <SeverityMark severity={s} size={14} />
               {s}
             </span>

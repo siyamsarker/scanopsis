@@ -18,63 +18,87 @@
 [data-theme-scope='dark'] {
   color-scheme: dark;
 
-  --bg: #0d1526;
-  --surface: #121c31;
-  --surface-raised: #18243d;
-  --surface-overlay: #1f2c49;
-  --sunken: #0a1120;
-  --line: #26344f;
-  --line-strong: #6d7a94;
-  --text: #e8edf7;
-  --text-muted: #9da9c2;
-  --text-faint: #6f7c97;
-  --lens-a: #8b7cf6;
-  --lens-b: #22d3ee;
-  --brand: #8b7cf6;
-  --brand-ink: #0d1526;
+  --bg: #0a101f;
+  --surface: #111a2d;
+  --surface-raised: #18233a;
+  --surface-overlay: #202c47;
+  --sunken: #070c18;
+  --line: #1f2b43;
+  --line-strong: #586780;
+  --text: #edf1f9;
+  --text-muted: #a9b4ca;
+  --text-faint: #8893ab;
+  --lens-a: #9384f8;
+  --lens-b: #38d6ef;
+  --brand: #9384f8;
+  --brand-ink: #0a101f;
+  --sidebar: var(--sunken);
 
-  --sev-critical: #f43f5e;
-  --sev-high: #fb923c;
-  --sev-medium: #facc15;
-  --sev-low: #60a5fa;
-  --sev-unknown: #94a3b8;
-  --ok: #34d399;
-  --fail: #f43f5e;
-  --warn: #facc15;
+  --sev-critical: #ef5a76;
+  --sev-high: #ee8f55;
+  --sev-medium: #dcbc4e;
+  --sev-low: #6ea6ec;
+  --sev-unknown: #8c97ab;
+  --sev-critical-text: #ff7d93;
+  --sev-high-text: #ffaa76;
+  --sev-medium-text: #f0d36b;
+  --sev-low-text: #8dbcf5;
+  --sev-unknown-text: #8c97ab;
+  --sev-critical-on: #0a101f;
+  --sev-high-on: #0a101f;
+  --sev-medium-on: #0a101f;
+  --sev-low-on: #0a101f;
+  --sev-unknown-on: #0a101f;
+  --ok: #4fcf9e;
+  --ok-text: #4fcf9e;
+  --fail: #ef5a76;
+  --warn: #dcbc4e;
   --fail-ink: #0d1526;
 
   --scrim: rgb(5 9 18 / 0.66);
   --highlight: inset 0 1px 0 rgb(255 255 255 / 0.04);
   --elev-1: inset 0 1px 0 rgb(255 255 255 / 0.04);
-  --elev-2: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.45);
-  --elev-3: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 24px 48px -12px rgb(0 0 0 / 0.5);
+  --elev-2: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 10px 30px -16px rgb(0 0 0 / 0.7);
+  --elev-3: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 24px 48px -12px rgb(0 0 0 / 0.7);
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     color-scheme: light;
 
-    --bg: #f4f6fb;
+    --bg: #f5f6f9;
     --surface: #ffffff;
     --surface-raised: #ffffff;
     --surface-overlay: #ffffff;
     --sunken: #edf1f8;
-    --line: #dce2ee;
-    --line-strong: #808a9e;
-    --text: #0f1a2e;
-    --text-muted: #4f5b73;
-    --text-faint: #6b778e;
+    --line: #e1e5ee;
+    --line-strong: #7f889b;
+    --text: #0f1729;
+    --text-muted: #4b566c;
+    --text-faint: #646e83;
     --lens-a: #6d5df0;
     --lens-b: #0891b2;
-    --brand: #5b4be8;
+    --brand: #5646e6;
     --brand-ink: #ffffff;
+    --sidebar: var(--surface);
 
-    --sev-critical: #be185d;
-    --sev-high: #c2410c;
-    --sev-medium: #a16207;
-    --sev-low: #1d4ed8;
-    --sev-unknown: #64748b;
-    --ok: #047857;
+    --sev-critical: #e11d48;
+    --sev-high: #ea580c;
+    --sev-medium: #ca8a04;
+    --sev-low: #2563eb;
+    --sev-unknown: #94a3b8;
+    --sev-critical-text: #be123c;
+    --sev-high-text: #c2410c;
+    --sev-medium-text: #9d6007;
+    --sev-low-text: #1d4ed8;
+    --sev-unknown-text: #606f86;
+    --sev-critical-on: #ffffff;
+    --sev-high-on: #0f1729;
+    --sev-medium-on: #0f1729;
+    --sev-low-on: #ffffff;
+    --sev-unknown-on: #0f1729;
+    --ok: #059669;
+    --ok-text: #047857;
     --fail: #be185d;
     --warn: #a16207;
     --fail-ink: #ffffff;
@@ -91,27 +115,39 @@
 [data-theme-scope='light'] {
   color-scheme: light;
 
-  --bg: #f4f6fb;
+  --bg: #f5f6f9;
   --surface: #ffffff;
   --surface-raised: #ffffff;
   --surface-overlay: #ffffff;
   --sunken: #edf1f8;
-  --line: #dce2ee;
-  --line-strong: #808a9e;
-  --text: #0f1a2e;
-  --text-muted: #4f5b73;
-  --text-faint: #6b778e;
+  --line: #e1e5ee;
+  --line-strong: #7f889b;
+  --text: #0f1729;
+  --text-muted: #4b566c;
+  --text-faint: #646e83;
   --lens-a: #6d5df0;
   --lens-b: #0891b2;
-  --brand: #5b4be8;
+  --brand: #5646e6;
   --brand-ink: #ffffff;
+  --sidebar: var(--surface);
 
-  --sev-critical: #be185d;
-  --sev-high: #c2410c;
-  --sev-medium: #a16207;
-  --sev-low: #1d4ed8;
-  --sev-unknown: #64748b;
-  --ok: #047857;
+  --sev-critical: #e11d48;
+  --sev-high: #ea580c;
+  --sev-medium: #ca8a04;
+  --sev-low: #2563eb;
+  --sev-unknown: #94a3b8;
+  --sev-critical-text: #be123c;
+  --sev-high-text: #c2410c;
+  --sev-medium-text: #9d6007;
+  --sev-low-text: #1d4ed8;
+  --sev-unknown-text: #606f86;
+  --sev-critical-on: #ffffff;
+  --sev-high-on: #0f1729;
+  --sev-medium-on: #0f1729;
+  --sev-low-on: #ffffff;
+  --sev-unknown-on: #0f1729;
+  --ok: #059669;
+  --ok-text: #047857;
   --fail: #be185d;
   --warn: #a16207;
   --fail-ink: #ffffff;
@@ -146,11 +182,12 @@
   /* The lens gradient: signature elements, active nav, brand moments only. */
   --lens: linear-gradient(135deg, var(--lens-a), var(--lens-b));
 
-  /* Five-step rating scale: ok, between, medium, between, fail. */
+  /* Five-step rating scale: ok, between, warn, between, fail. Ratings use the
+     status amber, not the medium severity fill, so their letters stay readable. */
   --rating-a: var(--ok);
-  --rating-b: color-mix(in srgb, var(--ok) 50%, var(--sev-medium));
-  --rating-c: var(--sev-medium);
-  --rating-d: color-mix(in srgb, var(--sev-medium) 50%, var(--fail));
+  --rating-b: color-mix(in srgb, var(--ok) 50%, var(--warn));
+  --rating-c: var(--warn);
+  --rating-d: color-mix(in srgb, var(--warn) 50%, var(--fail));
   --rating-e: var(--fail);
 
   /* A quiet wash for hover rows and ghost buttons, on any surface. */
@@ -172,6 +209,7 @@
   --color-lens-b: var(--lens-b);
   --color-brand: var(--brand);
   --color-brand-ink: var(--brand-ink);
+  --color-sidebar: var(--sidebar);
   --color-wash: var(--wash);
 
   --color-sev-critical: var(--sev-critical);
@@ -179,7 +217,18 @@
   --color-sev-medium: var(--sev-medium);
   --color-sev-low: var(--sev-low);
   --color-sev-unknown: var(--sev-unknown);
+  --color-sev-critical-text: var(--sev-critical-text);
+  --color-sev-high-text: var(--sev-high-text);
+  --color-sev-medium-text: var(--sev-medium-text);
+  --color-sev-low-text: var(--sev-low-text);
+  --color-sev-unknown-text: var(--sev-unknown-text);
+  --color-sev-critical-on: var(--sev-critical-on);
+  --color-sev-high-on: var(--sev-high-on);
+  --color-sev-medium-on: var(--sev-medium-on);
+  --color-sev-low-on: var(--sev-low-on);
+  --color-sev-unknown-on: var(--sev-unknown-on);
   --color-ok: var(--ok);
+  --color-ok-text: var(--ok-text);
   --color-fail: var(--fail);
   --color-warn: var(--warn);
   --color-fail-ink: var(--fail-ink);
@@ -248,12 +297,12 @@
   box-shadow: var(--elev-1);
 }
 
-/* Menus, popovers, select lists: raised surface with the second elevation. */
+/* Menus, popovers, select lists: they float, so the overlay surface and the third elevation. */
 @utility raised {
   border: 1px solid var(--line);
   border-radius: var(--r-inner);
-  background-color: var(--surface-raised);
-  box-shadow: var(--elev-2);
+  background-color: var(--surface-overlay);
+  box-shadow: var(--elev-3);
 }
 
 /* Dialogs, drawers, the command palette. */
@@ -496,28 +545,36 @@ body {
 /* ---------- Tones ---------- */
 
 /*
- * Tone classes set --tone for an element and its children. Pills, marks and
- * icons read it. Text inside a pill uses --tone-ink, the tone mixed towards the
- * text colour, which keeps it at 4.5:1 or more on the tinted fill.
+ * Tone classes set --tone, the fill colour, and --tone-text, the colour of
+ * words, numbers and small marks, for an element and its children. Severities
+ * and ok have separate text colours; every other tone uses its fill for both.
+ * Text inside a pill uses --tone-ink, the tone text mixed towards the text
+ * colour, which keeps it at 4.5:1 or more on the tinted fill.
  */
 .tone-critical {
   --tone: var(--sev-critical);
+  --tone-text: var(--sev-critical-text);
 }
 .tone-high {
   --tone: var(--sev-high);
+  --tone-text: var(--sev-high-text);
 }
 .tone-medium {
   --tone: var(--sev-medium);
+  --tone-text: var(--sev-medium-text);
 }
 .tone-low {
   --tone: var(--sev-low);
+  --tone-text: var(--sev-low-text);
 }
 .tone-unknown {
   --tone: var(--sev-unknown);
+  --tone-text: var(--sev-unknown-text);
 }
 .tone-ok,
 .tone-pass {
   --tone: var(--ok);
+  --tone-text: var(--ok-text);
 }
 .tone-fail {
   --tone: var(--fail);
@@ -546,18 +603,30 @@ body {
 .tone-e {
   --tone: var(--rating-e);
 }
+/* Reset what an outer severity tone set, so a nested tone never inherits it. */
+.tone-fail,
+.tone-warn,
+.tone-brand,
+.tone-neutral,
+.tone-a,
+.tone-b,
+.tone-c,
+.tone-d,
+.tone-e {
+  --tone-text: var(--tone);
+}
 
 .tone-fg {
-  color: var(--tone);
+  color: var(--tone-text, var(--tone));
 }
 .tone-bg {
   background-color: var(--tone);
 }
 .tone-ink {
-  color: color-mix(in srgb, var(--tone, var(--text-muted)) 70%, var(--text));
+  color: color-mix(in srgb, var(--tone-text, var(--tone, var(--text-muted))) 70%, var(--text));
 }
 
-/* A status pill: 14% tone fill, tone ink, fully rounded. */
+/* A status pill: 14% tone fill, tone-text ink, fully rounded. */
 .chip {
   display: inline-flex;
   align-items: center;
@@ -567,7 +636,7 @@ body {
   border: 1px solid color-mix(in srgb, var(--tone, var(--text-muted)) 28%, transparent);
   border-radius: var(--r-chip);
   background-color: color-mix(in srgb, var(--tone, var(--text-muted)) 14%, var(--surface));
-  color: color-mix(in srgb, var(--tone, var(--text-muted)) 70%, var(--text));
+  color: color-mix(in srgb, var(--tone-text, var(--tone, var(--text-muted))) 70%, var(--text));
   font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1.125rem;

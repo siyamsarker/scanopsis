@@ -3,7 +3,7 @@
 
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
-import { pairs, themes } from '../scripts/contrast.mjs';
+import { pairs, themes, tokensOf } from '../scripts/contrast.mjs';
 
 const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
 
@@ -27,7 +27,18 @@ const themed = [
   'sev-medium',
   'sev-low',
   'sev-unknown',
+  'sev-critical-text',
+  'sev-high-text',
+  'sev-medium-text',
+  'sev-low-text',
+  'sev-unknown-text',
+  'sev-critical-on',
+  'sev-high-on',
+  'sev-medium-on',
+  'sev-low-on',
+  'sev-unknown-on',
   'ok',
+  'ok-text',
   'fail',
   'warn',
   'fail-ink',
@@ -73,6 +84,21 @@ describe('design tokens', () => {
     expect(declarations(dark).map((d) => d.split(':')[0])).toEqual(
       declarations(light).map((d) => d.split(':')[0]),
     );
+  });
+
+  it('declares the same tokens in the system-light and chosen-light blocks', () => {
+    const system = tokensOf(css, ':root:not([data-theme])');
+    expect(Object.keys(system).length).toBeGreaterThan(0);
+    expect(system).toEqual((themes(css) as Record<string, unknown>).light);
+  });
+
+  it('defines a text colour for every severity in both themes', () => {
+    const palettes = themes(css) as unknown as Record<string, Record<string, unknown>>;
+    for (const theme of ['dark', 'light']) {
+      for (const s of ['critical', 'high', 'medium', 'low', 'unknown']) {
+        expect(palettes[theme][`sev-${s}-text`], `${theme} sev-${s}-text`).toBeDefined();
+      }
+    }
   });
 
   it('applies the system preference only when no theme is chosen', () => {

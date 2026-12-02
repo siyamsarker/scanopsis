@@ -50,39 +50,47 @@
 
 /* ---------------------------------------------------------------- colours */
 
+/* Fills use the severity colour; words and numbers use its text colour. A
+   number drawn on a fill uses --viz-on-fill, the ink that reads on it. */
+
 .viz-sev-critical {
   fill: var(--sev-critical);
-  color: var(--sev-critical);
+  color: var(--sev-critical-text);
 }
 .viz-sev-high {
   fill: var(--sev-high);
-  color: var(--sev-high);
+  color: var(--sev-high-text);
 }
 .viz-sev-medium {
   fill: var(--sev-medium);
-  color: var(--sev-medium);
+  color: var(--sev-medium-text);
 }
 .viz-sev-low {
   fill: var(--sev-low);
-  color: var(--sev-low);
+  color: var(--sev-low-text);
 }
 .viz-sev-unknown {
   fill: var(--sev-unknown);
-  color: var(--sev-unknown);
+  color: var(--sev-unknown-text);
 }
 .viz-bg-critical {
+  --viz-on-fill: var(--sev-critical-on);
   background-color: var(--sev-critical);
 }
 .viz-bg-high {
+  --viz-on-fill: var(--sev-high-on);
   background-color: var(--sev-high);
 }
 .viz-bg-medium {
+  --viz-on-fill: var(--sev-medium-on);
   background-color: var(--sev-medium);
 }
 .viz-bg-low {
+  --viz-on-fill: var(--sev-low-on);
   background-color: var(--sev-low);
 }
 .viz-bg-unknown {
+  --viz-on-fill: var(--sev-unknown-on);
   background-color: var(--sev-unknown);
 }
 
@@ -646,7 +654,7 @@
   padding-inline: 8px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--surface);
+  color: var(--viz-on-fill, var(--surface));
   white-space: nowrap;
 }
 a.viz-seg:hover {
@@ -715,7 +723,7 @@ a.viz-seg[data-tip]:focus-visible::after {
   color: var(--viz-fail);
 }
 .viz-delta[data-tone='good'] {
-  color: var(--viz-ok);
+  color: var(--ok-text, var(--viz-ok));
 }
 .viz-delta[data-tone='none'] {
   color: var(--text-muted);
@@ -853,9 +861,10 @@ td.viz-heat-cell {
 }
 /*
  * Dark: the fill runs from the ground to the full severity colour (14, 30,
- * 44, 76 and 100%), so the strongest cells are the true hue. Light: the dark
- * severity tokens would wash out to beige, so the tint is the same hue lifted
- * to a light, saturated tone (amber stays amber) mixed over the ground.
+ * 44, 80 and 100%; critical's fourth step is 70%), so the strongest cells
+ * are the true hue. Light: the dark severity tokens would wash out to beige,
+ * so the tint is the same hue lifted to a light, saturated tone (amber stays
+ * amber) mixed over the ground.
  * Text is --text, except on the light dark-mode fills (level 4 apart from
  * critical, and level 5) where the dark ink --bg reads better. Every pairing
  * was computed at 4.5:1 or more on both --surface and --bg.
@@ -908,12 +917,13 @@ td.viz-heat-cell {
   --heat-light: 50%;
 }
 .viz-heat-fill[data-level='4'] {
-  --heat: 76%;
+  --heat: 80%;
   --heat-light: 72%;
   color: light-dark(var(--text), var(--bg));
   font-weight: 600;
 }
 .viz-heat-fill.viz-tint-critical[data-level='4'] {
+  --heat: 70%;
   color: var(--text);
 }
 .viz-heat-fill[data-level='5'] {

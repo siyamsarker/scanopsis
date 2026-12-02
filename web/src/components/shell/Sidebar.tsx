@@ -191,7 +191,7 @@ export function Sidebar({
     <aside
       aria-label="Sidebar"
       data-collapsed={collapsed || undefined}
-      className={`sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-layout ease-enter md:flex ${collapsed ? 'w-16' : 'w-[232px]'}`}
+      className={`sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-sidebar transition-[width] duration-layout ease-enter md:flex ${collapsed ? 'w-16' : 'w-[232px]'}`}
     >
       <div
         className={`flex h-16 shrink-0 items-center ${collapsed ? 'flex-col justify-center gap-1 pt-3' : 'justify-between px-4'}`}
