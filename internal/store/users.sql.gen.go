@@ -507,8 +507,8 @@ type LockGitLabUsernameParams struct {
 
 // LockGitLabUsername takes a transaction lock on one username of one GitLab
 // instance, in any letter case. Every change that writes a GitLab row with
-// that username takes it first, so a waiting row and a row with a GitLab
-// user ID never get the same username.
+// that username takes it first, so two first sign-ins with one username, or
+// a sign-in and an administrator adding that username, never interleave.
 func (q *Queries) LockGitLabUsername(ctx context.Context, arg LockGitLabUsernameParams) error {
 	_, err := q.db.Exec(ctx, lockGitLabUsername, arg.LockClass, arg.GitlabIssuer, arg.Username)
 	return err

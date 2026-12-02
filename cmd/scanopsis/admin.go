@@ -704,8 +704,9 @@ func (b *adminBackend) findUser(ctx context.Context, ref accountRef) (store.User
 }
 
 // ambiguous explains that ref matches several GitLab accounts, which happens
-// when users of different GitLab instances share a name or a user id, and
-// how to name each one.
+// when users of different GitLab instances share a name or a user id, or
+// when a GitLab user renamed themselves to a username an administrator
+// added and that still waits, and how to name each one.
 func ambiguous(ref accountRef, users []store.User) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s matches %d accounts; name one of them:", ref, len(users))

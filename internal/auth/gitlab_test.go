@@ -42,10 +42,9 @@ type userStore struct {
 	err      error
 	disabled bool
 	// bound reports the sign-in as the first of a user an administrator
-	// added; replaced reports a waiting row that was removed.
-	bound    bool
-	created  bool
-	replaced *store.User
+	// added; created reports an account made by sign-up.
+	bound   bool
+	created bool
 }
 
 func (s *userStore) SignInGitLabUser(_ context.Context, in store.GitLabSignIn) (store.GitLabSignInResult, error) {
@@ -59,7 +58,7 @@ func (s *userStore) SignInGitLabUser(_ context.Context, in store.GitLabSignIn) (
 	if s.disabled {
 		u.DisabledAt = pgtype.Timestamptz{Time: time.Unix(1, 0), Valid: true}
 	}
-	return store.GitLabSignInResult{User: u, Bound: s.bound, Created: s.created, Replaced: s.replaced}, nil
+	return store.GitLabSignInResult{User: u, Bound: s.bound, Created: s.created}, nil
 }
 
 type sessions struct {
@@ -766,25 +765,6 @@ func TestSignUpIsAudited(t *testing.T) {
 	e.users.created = true
 	e.wantRedirect(e.signIn(""), "/")
 	if len(e.audit.events) != 1 || e.audit.events[0].Action != "login.succeeded" || e.audit.events[0].Detail["created"] != true {
-		t.Fatalf("audit = %+v", e.audit.events)
-	}
-}
-
-// TestReplacedWaitingRowIsAudited records the removal of a waiting row,
-// which an administrator added, when its username turned out to belong to
-// someone who already has an account.
-func TestReplacedWaitingRowIsAudited(t *testing.T) {
-	e := newEnv(t, nil)
-	e.users.replaced = &store.User{ID: 7, Source: "gitlab", Username: "alice"}
-	e.wantRedirect(e.signIn(""), "/")
-	if len(e.audit.events) != 2 {
-		t.Fatalf("audit = %+v", e.audit.events)
-	}
-	want := event{"system", "user.deleted", map[string]any{
-		"user_id": int64(7), "username": "alice", "source": "gitlab",
-		"reason": "the GitLab user with this username already has an account",
-	}}
-	if !reflect.DeepEqual(e.audit.events[0], want) || e.audit.events[1].Action != "login.succeeded" {
 		t.Fatalf("audit = %+v", e.audit.events)
 	}
 }

@@ -280,14 +280,23 @@ func TestSignInGitLabUser(t *testing.T) {
 		ada := upsert(t, q, 5, "ada")
 		erin := addPending(t, pool, testIssuer, "erin", store.RoleAdmin)
 		// ada renamed herself erin in GitLab: she already has an account,
-		// which keeps its role, and the waiting row goes.
+		// which keeps its role. The row an administrator added for erin
+		// stays as it is: a renamed user can neither take its role nor
+		// remove it.
 		r, err := signIn(t, pool, 5, "Erin", false)
-		if err != nil || r.User.ID != ada.ID || r.User.Username != "Erin" || r.User.Role != store.RoleViewer ||
-			r.Replaced == nil || r.Replaced.ID != erin.ID {
+		if err != nil || r.User.ID != ada.ID || r.User.Username != "Erin" || r.User.Role != store.RoleViewer || r.Bound {
 			t.Fatalf("result %+v, %v", r, err)
 		}
-		if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1", erin.ID); n != 0 {
-			t.Fatal("the waiting row is still there")
+		if n := count(t, pool, "SELECT count(*) FROM users WHERE id = $1 AND gitlab_user_id IS NULL AND role = 'admin' AND disabled_at IS NULL", erin.ID); n != 1 {
+			t.Fatal("the waiting row was changed or removed")
+		}
+		// Once the name is free again, the next GitLab user who signs in
+		// with it gets the waiting row, as for any added username.
+		if _, err := signIn(t, pool, 5, "ada", false); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := signIn(t, pool, 13, "erin", false); err != nil || !r.Bound || r.User.ID != erin.ID || r.User.Role != store.RoleAdmin {
+			t.Fatalf("bind after the rename: %+v, %v", r, err)
 		}
 	})
 

@@ -27,8 +27,8 @@ RETURNING *;
 
 -- LockGitLabUsername takes a transaction lock on one username of one GitLab
 -- instance, in any letter case. Every change that writes a GitLab row with
--- that username takes it first, so a waiting row and a row with a GitLab
--- user ID never get the same username.
+-- that username takes it first, so two first sign-ins with one username, or
+-- a sign-in and an administrator adding that username, never interleave.
 -- name: LockGitLabUsername :exec
 SELECT pg_advisory_xact_lock(@lock_class::integer, hashtext(@gitlab_issuer::text || ' ' || lower(@username::text)));
 

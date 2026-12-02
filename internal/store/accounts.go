@@ -103,17 +103,17 @@ type GitLabSignInResult struct {
 	Bound bool
 	// Created: sign-up created the account.
 	Created bool
-	// Replaced is a waiting row with the user's new username that was
-	// removed, because the user already has an account.
-	Replaced *User
 }
 
 // SignInGitLabUser finds or creates the account of a GitLab user who signed
 // in, in one transaction under the lock on the username:
 //
 //  1. The row of the GitLab user ID is updated with the username, name and
-//     e-mail from GitLab. A waiting row with the new username, which an
-//     administrator added for the name the user now has, is removed.
+//     e-mail from GitLab. A waiting row that an administrator added for the
+//     username the user now has stays as it is: the user keeps their own
+//     account and role, and cannot take the waiting row's role or remove
+//     the row by renaming themselves in GitLab. The row waits for the next
+//     GitLab user without an account who signs in with that username.
 //  2. Otherwise a waiting row with the name WaitingName is
 //     tied to the GitLab user and keeps its role. A disabled waiting row is
 //     returned as it is and keeps waiting, so the sign-in is refused and
@@ -141,7 +141,7 @@ func SignInGitLabUser(ctx context.Context, pool *pgxpool.Pool, in GitLabSignIn) 
 		}
 		var pending User
 		waiting := false
-		if in.WaitingName != "" {
+		if !known && in.WaitingName != "" {
 			pending, err = q.GetPendingGitLabUserForUpdate(ctx, GetPendingGitLabUserForUpdateParams{GitlabIssuer: iss, Username: in.WaitingName})
 			waiting = err == nil
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -150,12 +150,6 @@ func SignInGitLabUser(ctx context.Context, pool *pgxpool.Pool, in GitLabSignIn) 
 		}
 		switch {
 		case known:
-			if waiting {
-				if _, err := q.DeleteUser(ctx, pending.ID); err != nil {
-					return err
-				}
-				out.Replaced = &pending
-			}
 		case waiting && pending.DisabledAt.Valid:
 			// A disabled entry keeps waiting: the caller refuses the
 			// sign-in as disabled, and nothing is written.
