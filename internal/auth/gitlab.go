@@ -409,7 +409,7 @@ func (g *GitLab) complete(w http.ResponseWriter, r *http.Request) (string, *fail
 	if p := res.Paused; p != nil {
 		g.audit.Record(r.Context(), actorSystem, audit.ActionUserDisabled, map[string]any{
 			"user_id": p.ID, "username": p.Username, "source": p.Source,
-			"reason": "a GitLab user who already has an account signed in with this username; enable it once it belongs to the right person",
+			"reason": fmt.Sprintf("the GitLab user %s (GitLab user id %d), who already has an account, signed in with this username; enable it once it belongs to the right person", username, id),
 		})
 	}
 	user := res.User

@@ -783,7 +783,7 @@ func TestPausedWaitingRowIsAudited(t *testing.T) {
 	}
 	want := event{"system", "user.disabled", map[string]any{
 		"user_id": int64(7), "username": "alice", "source": "gitlab",
-		"reason": "a GitLab user who already has an account signed in with this username; enable it once it belongs to the right person",
+		"reason": "the GitLab user alice (GitLab user id 42), who already has an account, signed in with this username; enable it once it belongs to the right person",
 	}}
 	if !reflect.DeepEqual(e.audit.events[0], want) || e.audit.events[1].Action != "login.succeeded" {
 		t.Fatalf("audit = %+v", e.audit.events)
