@@ -8,27 +8,27 @@ Which version to install, and how to upgrade or roll back.
 
 ## The short version
 
-Install **0.6.0**, the newest version. It is on the branch `release/0.6.0`
-with the tag `v0.6.0`. Scanopsis publishes no container image, so you build
+Install **0.7.0**, the newest version. It is on the branch `release/0.7.0`
+with the tag `v0.7.0`. Scanopsis publishes no container image, so you build
 it yourself from that branch, as [install the newest version](#install-the-newest-version)
 shows.
 
 | Do | Do not |
 | --- | --- |
-| Deploy the newest version branch, `release/0.6.0`. | Deploy from `main`. It is development code and can be broken at any time. |
+| Deploy the newest version branch, `release/0.7.0`. | Deploy from `main`. It is development code and can be broken at any time. |
 | Upgrade as soon as a newer version is published. Only the newest version receives fixes. | Install an older version, or stay on one. |
 | Back up the database and the secret key before every upgrade. | Upgrade without a backup. Some versions change the database, and that cannot be undone. |
-| Tag your image with the version: `scanopsis:v0.6.0`. | Reuse one image name for different versions; you lose the way back. |
+| Tag your image with the version: `scanopsis:v0.7.0`. | Reuse one image name for different versions; you lose the way back. |
 
 A version branch never changes once it is published. Fixes go into the next
 version.
 
 > **Older versions:** the branches `release/0.1.0`, `release/0.2.0`,
 > `release/0.3.0`, `release/0.4.0`, `release/0.4.1`, `release/0.4.2`,
-> `release/0.4.3` and `release/0.5.0` stay on GitHub only as a record. They
-> receive no fixes, including security fixes, and are not meant for new
-> installations. If you run one,
-> [upgrade to 0.6.0](#upgrade-to-the-newest-version); you can go straight
+> `release/0.4.3`, `release/0.5.0` and `release/0.6.0` stay on GitHub only as
+> a record. They receive no fixes, including security fixes, and are not meant
+> for new installations. If you run one,
+> [upgrade to 0.7.0](#upgrade-to-the-newest-version); you can go straight
 > there from any older version.
 
 Versions before 1.0.0 are early versions: compare the numbers with your own
@@ -55,22 +55,22 @@ Do this for a new installation.
 1. Get the version and check it:
 
    ```sh
-   git clone --branch release/0.6.0 --depth 1 https://github.com/siyamsarker/scanopsis.git
+   git clone --branch release/0.7.0 --depth 1 https://github.com/siyamsarker/scanopsis.git
    cd scanopsis
    git describe --tags --always --dirty
    ```
 
-   The last command prints `v0.6.0`. If it prints a commit hash, run
-   `git fetch --depth 1 origin tag v0.6.0` and try again.
+   The last command prints `v0.7.0`. If it prints a commit hash, run
+   `git fetch --depth 1 origin tag v0.7.0` and try again.
 
 2. Build the image:
 
    ```sh
-   make image IMAGE=scanopsis:v0.6.0
+   make image IMAGE=scanopsis:v0.7.0
    ```
 
 3. Continue with [step 2 of the getting started guide](getting-started.md#step-2-create-the-secrets).
-   `deploy/compose/.env.example` already names the image `scanopsis:v0.6.0`.
+   `deploy/compose/.env.example` already names the image `scanopsis:v0.7.0`.
 
 ## Check the running version
 
@@ -82,10 +82,10 @@ It prints the version the image was built from. The line looks like this
 (an example: the commit and the Go version on your build differ):
 
 ```text
-{"version":"v0.6.0","commit":"<commit>","go":"<go version>"}
+{"version":"v0.7.0","commit":"<commit>","go":"<go version>"}
 ```
 
-`version` must be `v0.6.0`.
+`version` must be `v0.7.0`.
 
 If `version` is not the one you expect, the container runs another image.
 Build the image again from the version branch.
@@ -95,20 +95,21 @@ Build the image again from the version branch.
 **When:** a newer version is published. **Takes:** about 10 minutes, plus
 the backup.
 
-You can upgrade from any older version straight to 0.6.0; you do not need to
+You can upgrade from any older version straight to 0.7.0; you do not need to
 install the versions in between. The newest version applies every database
 change it finds missing.
 
 | You run | Database change | Read first |
 | --- | --- | --- |
+| 0.6.0 | No | [From 0.6.0](#from-060) |
 | 0.5.0 | No | [From 0.5.0](#from-050) |
-| 0.4.3 | Yes: the three small migrations of 0.5.0, applied when 0.6.0 starts | [From 0.4.3](#from-043) |
+| 0.4.3 | Yes: the three small migrations of 0.5.0, applied when 0.7.0 starts | [From 0.4.3](#from-043) |
 | 0.4.2 | Yes: the same three | [From 0.4.2](#from-042) |
 | 0.4.1 | Yes: five small migrations, the two of 0.4.2 and the three of 0.5.0 | [From 0.4.1](#from-041) |
 | 0.4.0 | Yes: seven migrations, the two of 0.4.1, the two of 0.4.2 and the three of 0.5.0 | [From 0.4.0](#from-040) |
 | 0.3.0 | Yes: the same seven | [From 0.3.0](#from-030) |
 | 0.2.0 | Yes: the same seven | [From 0.2.0](#from-020) |
-| 0.1.0 | Yes: all the changes since 0.1.0, applied when 0.6.0 starts | [From 0.1.0](#from-010) |
+| 0.1.0 | Yes: all the changes since 0.1.0, applied when 0.7.0 starts | [From 0.1.0](#from-010) |
 
 ### Upgrade with one command
 
@@ -120,7 +121,7 @@ the user who manages the installation, run this in the root folder of your
 clone, the folder that holds `go.mod`:
 
 ```sh
-./scripts/upgrade.sh 0.6.0
+./scripts/upgrade.sh 0.7.0
 ```
 
 A clone of 0.5.0 has no `scripts/upgrade.sh` yet. Use the
@@ -135,26 +136,26 @@ The command does the upgrade in these steps:
    something is not right, it stops with the reason and the fix, and changes
    nothing. The [troubleshooting guide](troubleshooting.md#upgrade-command)
    lists every message.
-2. It fetches `release/0.6.0` and the tag `v0.6.0`, and hands over to the
-   upgrade command of 0.6.0, so the steps of the new version run.
+2. It fetches `release/0.7.0` and the tag `v0.7.0`, and hands over to the
+   upgrade command of 0.7.0, so the steps of the new version run.
 3. It shows the changes to the Compose files, with a link to the notes for
-   the version you run, and asks `Upgrade to 0.6.0 now?`. If the changes need
+   the version you run, and asks `Upgrade to 0.7.0 now?`. If the changes need
    a new setting in `.env`, answer `n`, add it, and run the command again.
    If you miss one that the new Compose files require, the backup in step 5
    fails, because it already runs with the new Compose files; the command
    then switches the clone back and the old version keeps running.
-4. It switches the clone to `release/0.6.0` and builds the image
-   `scanopsis:v0.6.0`, as [install the newest version](#install-the-newest-version)
+4. It switches the clone to `release/0.7.0` and builds the image
+   `scanopsis:v0.7.0`, as [install the newest version](#install-the-newest-version)
    does. Scanopsis keeps running.
 5. It backs up the database with the new image while the old version still
    runs. The backup is an ordinary one in `deploy/compose/backups`, listed on
-   the Backups page with the note `before the upgrade to 0.6.0`. If the build
+   the Backups page with the note `before the upgrade to 0.7.0`. If the build
    or the backup fails, the command switches the clone back and stops; the
    old version keeps running.
 6. It writes what the way back needs (the old image, the commit of the old
    version and the backup) to `deploy/compose/.upgrade-state`, keeps a copy
    of `.env` as `deploy/compose/.env.before-upgrade`, sets
-   `SCANOPSIS_IMAGE=scanopsis:v0.6.0` in `.env` and runs
+   `SCANOPSIS_IMAGE=scanopsis:v0.7.0` in `.env` and runs
    `docker compose up -d`.
 7. It waits until the new version answers and prints the
    `applying migration` and `applied migration` log lines as the database
@@ -162,8 +163,8 @@ The command does the upgrade in these steps:
    take a while on a large database; only a container that stops or keeps
    restarting ends the wait sooner. To wait longer, set
    `SCANOPSIS_UPGRADE_TIMEOUT` to a number of seconds before the command, for
-   example `SCANOPSIS_UPGRADE_TIMEOUT=3600 ./scripts/upgrade.sh 0.6.0`.
-8. It checks that the new version reports `v0.6.0`, then prints that it runs,
+   example `SCANOPSIS_UPGRADE_TIMEOUT=3600 ./scripts/upgrade.sh 0.7.0`.
+8. It checks that the new version reports `v0.7.0`, then prints that it runs,
    the name of the backup and how to go back.
 
 **Takes:** a few minutes for the build, plus the backup and the database
@@ -171,10 +172,11 @@ changes. The old image stays on the host as the way back. `.env`, the secrets,
 the data and the files git does not track, such as `compose.override.yaml`,
 stay as they are.
 
-An upgrade from 0.5.0 prints this (an example from a real run: the backup
-name and the times on your host differ). The changes to the Compose files, the
-build output and the progress lines of Docker Compose are left out. 0.6.0
-changes nothing in the database, so no migration lines show:
+This is what an upgrade from 0.5.0 to 0.6.0 printed, in a real run (the
+backup name and the times on your host differ); an upgrade to 0.7.0 goes
+through the same steps. The changes to the Compose files,
+the build output and the progress lines of Docker Compose are left out. 0.6.0
+changed nothing in the database, so no migration lines show:
 
 ```text
 Fetching version 0.6.0 from origin.
@@ -247,7 +249,7 @@ the new version does not start. That is the case with `--yes`, and whenever no
 terminal is attached, for example in a cron job:
 
 ```sh
-./scripts/upgrade.sh --yes 0.6.0
+./scripts/upgrade.sh --yes 0.7.0
 ```
 
 The command exits with 0 when the new version runs, with 1 when it stopped or
@@ -301,11 +303,11 @@ out of an emergency, see
 ### First upgrade from 0.5.0
 
 0.5.0 has no upgrade command. Run this once, in the root folder of the clone;
-it copies the command of 0.6.0 into a temporary file, runs it with the steps
+it copies the command of 0.7.0 into a temporary file, runs it with the steps
 above, and removes the file:
 
 ```sh
-git fetch --depth 1 origin tag v0.6.0 && f=$(mktemp) && git show v0.6.0:scripts/upgrade.sh > "$f" && sh "$f" 0.6.0; rm -f "$f"
+git fetch --depth 1 origin tag v0.7.0 && f=$(mktemp) && git show v0.7.0:scripts/upgrade.sh > "$f" && sh "$f" 0.7.0; rm -f "$f"
 ```
 
 From then on, the clone has `scripts/upgrade.sh`. A `rollback` to 0.5.0 puts
@@ -328,12 +330,12 @@ before 0.5.0. They also explain what the upgrade command does.
    vault, not next to the backups. An upgrade from 0.4.3 or older changes the
    database, so do not skip this.
 
-3. Get 0.6.0 in your existing clone, and compare its Compose files with the
+3. Get 0.7.0 in your existing clone, and compare its Compose files with the
    ones you run before you switch, because the switch replaces them:
 
    ```sh
-   git fetch --depth 1 origin release/0.6.0:release/0.6.0 tag v0.6.0
-   git diff HEAD v0.6.0 -- deploy/compose
+   git fetch --depth 1 origin release/0.7.0:release/0.7.0 tag v0.7.0
+   git diff HEAD v0.7.0 -- deploy/compose
    git status --short deploy/compose
    ```
 
@@ -358,8 +360,8 @@ before 0.5.0. They also explain what the upgrade command does.
 4. Switch and build:
 
    ```sh
-   git switch release/0.6.0
-   make image IMAGE=scanopsis:v0.6.0
+   git switch release/0.7.0
+   make image IMAGE=scanopsis:v0.7.0
    ```
 
    A fresh clone, as in [install the newest version](#install-the-newest-version),
@@ -371,12 +373,12 @@ before 0.5.0. They also explain what the upgrade command does.
 
 5. If your database is still in a Docker volume (every version before 0.4.0
    does this), [move it into a folder](#move-the-database-into-a-folder)
-   now, while the old image is still set. A new 0.6.0 `compose.yaml` started
+   now, while the old image is still set. A new 0.7.0 `compose.yaml` started
    without the move would create an empty database in `data/postgres` and
    leave your data behind in the volume. If `deploy/compose/data/postgres`
    exists already, skip this step.
 
-6. Set `SCANOPSIS_IMAGE=scanopsis:v0.6.0` in `deploy/compose/.env` and start
+6. Set `SCANOPSIS_IMAGE=scanopsis:v0.7.0` in `deploy/compose/.env` and start
    it:
 
    ```sh
@@ -384,9 +386,9 @@ before 0.5.0. They also explain what the upgrade command does.
    docker compose up -d
    ```
 
-   From 0.5.0 the database does not change. From 0.4.1, 0.4.2 or 0.4.3 it
-   changes in a moment. From an older version it takes a while on a large
-   database: the change that gives every
+   From 0.6.0 or 0.5.0 the database does not change. From 0.4.1, 0.4.2 or
+   0.4.3 it changes in a moment. From an older version it takes a while on a
+   large database: the change that gives every
    scan its artifact key took about 25 seconds on a laptop with 540,000 scans
    and 4.3 million findings. The log has an `applying migration` and an
    `applied migration` line for each change, the second with its duration,
@@ -396,14 +398,14 @@ before 0.5.0. They also explain what the upgrade command does.
    docker compose logs scanopsis | grep -E 'applying migration|applied migration'
    ```
 
-   If it stops partway (for example when the host restarts), start 0.6.0 again
+   If it stops partway (for example when the host restarts), start 0.7.0 again
    and it continues. Do not start the old version on a database that is half
    upgraded.
 
 7. [Check the running version](#check-the-running-version). It must show
-   `v0.6.0`.
+   `v0.7.0`.
 
-8. Once 0.6.0 runs well and the backup you made before the upgrade (step 2)
+8. Once 0.7.0 runs well and the backup you made before the upgrade (step 2)
    still exists, remove the old volume, if you moved one. Until then it is
    your way back:
 
@@ -510,10 +512,31 @@ network, and the database is still there after `docker compose up -d`.
 
 ### Before you upgrade
 
+#### From 0.6.0
+
+- 0.7.0 does not change the database: the schema version stays 17, and the
+  log has no `applying migration` line. **Back up first** anyway; the
+  [upgrade command](#upgrade-with-one-command) does it for you. To go back by
+  hand, set the 0.6.0 image again; no restore is needed.
+- The API has a new endpoint, `GET /api/v1/scans/{id}/secrets`, which lists
+  the secrets one scan found, suppressed ones included. Like the scan itself,
+  every signed-in user may read it, and it never returns the matched secret
+  text. See [the API reference](api.md#get-apiv1scansidsecrets).
+- Each section of the Settings page has its own address, such as
+  `/settings#sessions`, and the page shows one section at a time. Links to the
+  old addresses, such as `/settings#section-sessions`, still open their
+  section, and an address that names no section opens the first one.
+- The command palette remembers the last 5 services opened in a browser, in
+  that browser's local storage, and lists them under **Recent**. Nothing of
+  it is sent to the server, and the browser forgets them when someone signs in
+  or out there. See [find your way around](user-guide.md#find-your-way-around).
+
 #### From 0.5.0
 
-- 0.6.0 does not change the database: the schema version stays 17, and the
-  log has no `applying migration` line. **Back up first** anyway; the
+Everything in [from 0.6.0](#from-060), and also:
+
+- 0.6.0 does not change the database either: the schema version stays 17,
+  and the log has no `applying migration` line. **Back up first** anyway; the
   [upgrade command](#upgrade-with-one-command) does it for you. To go back by
   hand, set the 0.5.0 image again; no restore is needed.
 - 0.5.0 has no upgrade command. `scripts/upgrade.sh` upgrades an installation
@@ -542,7 +565,7 @@ network, and the database is still there after `docker compose up -d`.
   [the update check](security.md#the-update-check). To turn it off for
   certain, set `SCANOPSIS_UPDATE_CHECK_ENABLED=false` in `.env` before the
   upgrade; then no administrator can turn it on on the Settings page. Write
-  `true` or `false`: a value such as `never` stops 0.6.0 at start.
+  `true` or `false`: a value such as `never` stops 0.7.0 at start.
 - If someone who already has an account renames themselves in GitLab to the
   username of a GitLab user that an administrator added and that has not
   signed in yet, their next sign-in no longer removes the added entry.
@@ -572,7 +595,7 @@ network, and the database is still there after `docker compose up -d`.
 
 Everything in [from 0.5.0](#from-050), and also:
 
-- The three migrations of 0.5.0 run when 0.6.0 starts, and the schema version
+- The three migrations of 0.5.0 run when 0.7.0 starts, and the schema version
   goes from 14 to 17. **Back up first**, with **Back up now** on the Backups page. Going
   back to 0.4.3 needs that backup. Each takes milliseconds whatever the size
   of the database.
@@ -602,7 +625,7 @@ Everything in [from 0.5.0](#from-050), and also:
   you want the old behaviour) on the Settings page, or set
   `SCANOPSIS_GITLAB_LOGIN_ENABLED=true` (and
   `SCANOPSIS_GITLAB_SIGNUP_ENABLED=true`) in `.env`. If local sign-in is also
-  off, 0.6.0 does not start and its log names this fix.
+  off, 0.7.0 does not start and its log names this fix.
 - The containers are now named `scanopsis` and `scanopsis-db`, no longer
   `scanopsis-scanopsis-1` and `scanopsis-db-1`. The first
   `docker compose up -d` with the new `compose.yaml` replaces both containers
@@ -649,7 +672,7 @@ Everything in [from 0.4.3](#from-043), and also:
   If another key was set on the service just before, the page says
   "<service> is already linked to <key>." instead.
 - If `SCANOPSIS_SONAR_SYNC_INTERVAL` is below `1m`, which 0.4.2 accepted,
-  nothing is needed: 0.6.0 starts, ignores the variable and logs a warning
+  nothing is needed: 0.7.0 starts, ignores the variable and logs a warning
   that it is below the minimum, and uses the saved interval, else the default
   of `15m`, also after a reset of the interval or a restore. Remove the
   variable or set `1m` or more. A saved interval below `1m` still runs at most
@@ -708,7 +731,7 @@ Everything in [from 0.4.1](#from-041), and also:
     table and its indexes while it runs.
   - Migration 00012 adds two columns to the SonarQube deliveries, used to link
     analyses that arrive before the first scan.
-- If the upgrade stops partway, start 0.6.0 again. Do not go back to 0.4.0:
+- If the upgrade stops partway, start 0.7.0 again. Do not go back to 0.4.0:
   0.4.0 cannot handle a database where 00011 ran only in part. Going back to
   0.4.0 after a finished upgrade needs the backup you made first.
 - Totals are correct at once. A service whose pipelines tagged each image per
@@ -748,7 +771,7 @@ Everything in [from 0.4.0](#from-040), and also:
   volume. Going back to 0.3.0 needs the backup you made before the upgrade.
 - The database lives in a folder now, not in the Docker volume. Follow
   [move the database into a folder](#move-the-database-into-a-folder) before
-  you start 0.6.0.
+  you start 0.7.0.
 - Take over the new `compose.yaml`: longer stop times (2 minutes for the
   database, 30 seconds for Scanopsis), 256 MB of shared memory for the
   database, and the `backups` folder mounted into Scanopsis.
@@ -760,7 +783,7 @@ Everything in [from 0.4.0](#from-040), and also:
 
 Everything in [from 0.3.0](#from-030), and also:
 
-- The database changes on the way to 0.6.0. If you need to go back, restore
+- The database changes on the way to 0.7.0. If you need to go back, restore
   the backup you made before the upgrade.
 - The web interface is new. Ask users to reload pages that are open during the
   upgrade.

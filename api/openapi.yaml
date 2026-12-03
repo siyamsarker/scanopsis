@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Scanopsis API
-  version: 0.6.0
+  version: 0.7.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -2170,8 +2170,8 @@ components:
       required: [enabled, current, latest, available, checked_at, error, notes_url, command]
       properties:
         enabled: { type: boolean, description: "Whether the daily check is on. While it is off, only current is set." }
-        current: { type: string, example: "0.5.0", description: "The running version without the leading v." }
-        latest: { type: string, example: "0.6.0", description: "The newest release; empty before a check succeeded." }
+        current: { type: string, example: "0.6.0", description: "The running version without the leading v." }
+        latest: { type: string, example: "0.7.0", description: "The newest release; empty before a check succeeded." }
         available: { type: boolean, description: "Whether latest is newer than current. Never true for a development build." }
         checked_at: { type: [string, "null"], format: date-time, description: "When the last check that succeeded ran." }
         error:
@@ -2180,11 +2180,11 @@ components:
         notes_url:
           type: string
           description: The upgrade notes from current to latest; empty unless available.
-          example: https://github.com/siyamsarker/scanopsis/blob/release/0.6.0/docs/versions.md#from-050
+          example: https://github.com/siyamsarker/scanopsis/blob/release/0.7.0/docs/versions.md#from-060
         command:
           type: string
           description: The command that upgrades to latest; empty unless available.
-          example: ./scripts/upgrade.sh 0.6.0
+          example: ./scripts/upgrade.sh 0.7.0
     SettingsError:
       type: object
       required: [error]

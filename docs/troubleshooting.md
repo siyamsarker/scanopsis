@@ -325,7 +325,7 @@ for wrong arguments.
 
 | Message | Cause | Fix |
 |---|---|---|
-| `Give the version as three numbers, for example 0.6.0.` | No version, or one such as `0.6`, `v0.6.0` or `latest`. | `./scripts/upgrade.sh 0.6.0`. |
+| `Give the version as three numbers, for example 0.6.0.` | No version, or one such as `0.6`, `v0.6.0` or `latest`. | `./scripts/upgrade.sh 0.7.0`. |
 | `Unknown option ...` | An option other than `--yes` or `--help`. | Run `./scripts/upgrade.sh --help`. |
 | `SCANOPSIS_UPGRADE_TIMEOUT must be a whole number of seconds from 1, without leading zeros, got "..."` or `... must be at most 9999999 seconds ...` | The variable is not a plain number of seconds, for example `0900` or `15m`. | Give seconds, for example `3600`. |
 | `Run this command in the root folder of your Scanopsis clone, the folder that holds go.mod and deploy/compose.` | It was started in another folder, such as `deploy/compose`. | `cd` to the root folder of the clone and run it again. |

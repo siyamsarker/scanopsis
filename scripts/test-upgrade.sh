@@ -840,7 +840,9 @@ code=0
 (cd "$clone" && PATH="$bin:$PATH" SCANOPSIS_UPGRADE_TIMEOUT=30 sh -c "$bootstrap" </dev/null >"$out" 2>&1) || code=$?
 expect_code 0 "bootstrap"
 if grep -q 'Handing over' "$out"; then fail "bootstrap: handed over a second time"; else pass "bootstrap: no second hand-over"; fi
-expect_eq "bootstrap: .env names the new image" "$(env_image)" "scanopsis:v0.6.0"
+# The version the documented command installs, the newest one.
+bootstrap_to=$(printf '%s\n' "$bootstrap" | sed -E 's/^git fetch --depth 1 origin tag v([0-9.]+) .*/\1/')
+expect_eq "bootstrap: .env names the new image" "$(env_image)" "scanopsis:v$bootstrap_to"
 expect_call "bootstrap: makes its temporary file" '^mktemp '
 if [ -z "$(ls -A "$TMPDIR")" ]; then pass "bootstrap: no temporary file left"; else fail "bootstrap: left $(ls -A "$TMPDIR")"; fi
 
