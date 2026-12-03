@@ -619,6 +619,22 @@ describe('settings page', () => {
     expect(screen.getByText('No value saved')).toBeVisible();
   });
 
+  it('places the reset button out of the row flow, so showing it moves nothing', async () => {
+    mockFetch(settingsApi());
+    renderApp('/settings');
+    const url = await screen.findByLabelText('GitLab URL');
+    const row = url.closest<HTMLElement>('[data-setting]')!;
+    const before = row.className;
+    expect(within(row).queryByRole('button', { name: /^Reset/ })).not.toBeInTheDocument();
+    fireEvent.change(url, { target: { value: 'https://x.test' } });
+    const reset = within(row).getByRole('button', { name: 'Reset to environment or default' });
+    // Only the changed tint may differ; no padding or grid class does.
+    expect(row.className.replace(/ bg-\[[^\]]+\]/, '').trim()).toBe(before.trim());
+    const holder = reset.parentElement!;
+    expect(holder).toHaveClass('absolute', 'top-3');
+    expect(holder.parentElement).toBe(row);
+  });
+
   it('resets a setting by sending null, and the reset can be undone', async () => {
     const { calls } = mockFetch(settingsApi(() => json(200, { items: initial })));
     renderApp('/settings');

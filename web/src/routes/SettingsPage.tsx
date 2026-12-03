@@ -308,9 +308,9 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
   return (
     <div
       data-setting={setting.key}
-      className={`relative grid gap-x-8 gap-y-3 px-5 py-5 sm:px-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] ${
-        resettable ? 'pt-9' : ''
-      } ${changed ? 'bg-[color-mix(in_srgb,var(--brand)_5%,transparent)]' : ''}`}
+      className={`relative grid gap-x-8 gap-y-3 py-5 pr-12 pl-5 sm:pr-14 sm:pl-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] ${
+        changed ? 'bg-[color-mix(in_srgb,var(--brand)_5%,transparent)]' : ''
+      }`}
     >
       {changed ? (
         <span
@@ -319,19 +319,22 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
         />
       ) : null}
       {resettable ? (
-        <Tooltip content={resetLabel}>
-          <button
-            type="button"
-            aria-label={resetLabel}
-            className={`${iconButtonClass('ghost', 'sm')} absolute top-1.5 right-2 !size-7 text-text-faint hover:text-text`}
-            onClick={() => {
-              onDraft(setting.key, undefined);
-              onReset(setting.key, true);
-            }}
-          >
-            <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        </Tooltip>
+        // Out of the grid flow, in the gutter the row always keeps on its right.
+        <div className="absolute top-3 right-2 sm:right-3">
+          <Tooltip content={resetLabel}>
+            <button
+              type="button"
+              aria-label={resetLabel}
+              className={`${iconButtonClass('ghost', 'sm')} !size-7 text-text-faint hover:text-text`}
+              onClick={() => {
+                onDraft(setting.key, undefined);
+                onReset(setting.key, true);
+              }}
+            >
+              <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </Tooltip>
+        </div>
       ) : null}
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
