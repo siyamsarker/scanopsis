@@ -395,6 +395,29 @@ describe('service dashboard', () => {
     expect(screen.queryByRole('list', { name: 'Pipelines' })).not.toBeInTheDocument();
   });
 
+  it('marks a first scan as the starting point and never prints a minus zero', async () => {
+    // Pipeline 909 is the first scan of the artifact; 910 adds 3 and fixes nothing.
+    setup('/services/7', {
+      overrides: (call) => {
+        if (!call.path.startsWith('/api/v1/services/7/trends')) return undefined;
+        const points = [trends.points[0], { ...trends.points[1], fixed: 0 }];
+        return json(200, { ...trends, points, total: points.length });
+      },
+    });
+    const list = await screen.findByRole('list', { name: 'Pipelines' });
+    const [newest, first] = within(list).getAllByRole('listitem');
+    const link = within(first).getByRole('link', { name: '#909' });
+    expect(link).toHaveTextContent(/^#909$/);
+    expect(first).toHaveTextContent('first scan');
+    expect(first).toHaveTextContent('Starting point');
+    expect(first).not.toHaveTextContent(/new|fixed/);
+    expect(within(newest).getByRole('link', { name: '#910' })).toBeInTheDocument();
+    expect(newest).not.toHaveTextContent('first scan');
+    expect(newest).toHaveTextContent('+3 new');
+    expect(newest).toHaveTextContent('0 fixed');
+    expect(newest).not.toHaveTextContent('−0');
+  });
+
   it('keeps the empty state when the window holds no pipelines', async () => {
     setup('/services/7', {
       overrides: (call) =>

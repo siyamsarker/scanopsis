@@ -48,7 +48,6 @@ function SignalRow({
       <button
         type="button"
         aria-pressed={active}
-        aria-label={`Show these services: ${signal.text}`}
         onClick={() => onFilter(active ? 'all' : signal.filter)}
         className={`group grid min-h-12 w-full grid-cols-[1.25rem_auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-inner px-3 text-left transition-[background-color,box-shadow] duration-micro ease-enter hover:bg-wash pointer-coarse:min-h-14 ${
           active ? 'lens-ring' : ''
@@ -58,7 +57,10 @@ function SignalRow({
         <span className="text-h3 font-semibold tracking-tight text-text tabular-nums">
           {formatInt(signal.count)}
         </span>{' '}
-        <span className="text-body-s text-text-muted group-hover:text-text">{signal.text}</span>
+        <span className="text-body-s text-text-muted group-hover:text-text">
+          {signal.text}
+          <span className="sr-only">. Show these services</span>
+        </span>
         <ChevronRight
           size={16}
           strokeWidth={1.75}

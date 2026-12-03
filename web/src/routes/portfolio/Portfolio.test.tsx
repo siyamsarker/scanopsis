@@ -365,7 +365,7 @@ describe('risk states and attention list', () => {
     expect(summary.getByText(/All clear: quality gate/)).toBeInTheDocument();
     expect(summary.queryByText('No SonarQube analysis yet')).toBeNull();
     const button = summary.getByRole('button', {
-      name: 'Show these services: service has critical findings',
+      name: '1 service has critical findings. Show these services',
     });
     fireEvent.click(button);
     expect(screen.getByTestId('location')).toHaveTextContent('/?filter=critical');
@@ -469,6 +469,11 @@ describe('PortfolioPage', () => {
     const summary = within(await screen.findByRole('region', { name: 'Summary' }));
     expect(summary.getByTestId('portfolio-risk')).toHaveTextContent('106');
     expect(summary.getByText('of 4 analysed services fails its quality gate')).toBeInTheDocument();
+    expect(
+      summary.getByRole('button', {
+        name: '1 of 4 analysed services fails its quality gate. Show these services',
+      }),
+    ).toBeInTheDocument();
     expect(
       await summary.findByText('up 56 risk points since 7 days ago, worse'),
     ).toBeInTheDocument();

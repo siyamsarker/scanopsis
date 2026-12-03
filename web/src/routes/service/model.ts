@@ -163,6 +163,7 @@ export function pipelinePoints(
       gate: analysis ? gateFrom(analysis.quality_gate_status) : undefined,
       coverage: value ?? null,
       label: g.baseline ? `#${g.pipelineId}, first scan` : undefined,
+      baseline: g.baseline,
     });
     scanOf.set(key, g.scan.id);
     newFindings += SEVERITIES.reduce((sum, s) => sum + (g.added[s] ?? 0), 0);

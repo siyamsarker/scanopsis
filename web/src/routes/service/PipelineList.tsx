@@ -33,12 +33,14 @@ export function PipelineList({
     <ul aria-label="Pipelines" className="panel divide-y divide-line overflow-hidden">
       {rows.map((p) => {
         const scan = scanOf.get(pipelineKey(p.ref, p.pipelineId));
-        const name = p.label ?? `#${p.pipelineId}`;
+        const name = `#${p.pipelineId}`;
         const added = SEVERITIES.map((s) => [s, count(p.newBySeverity[s])] as const).filter(
           ([, n]) => n > 0,
         );
         const total = added.reduce((sum, [, n]) => sum + n, 0);
         const fixed = count(p.fixedCount);
+        // A first scan with nothing else in its pipeline has no change to show.
+        const start = p.baseline === true && total === 0 && fixed === 0;
         return (
           <li
             key={pipelineKey(p.ref, p.pipelineId)}
@@ -56,6 +58,9 @@ export function PipelineList({
                 ) : (
                   <span className="font-mono text-body-s font-semibold text-text">{name}</span>
                 )}
+                {p.baseline ? (
+                  <span className="text-caption text-text-muted">first scan</span>
+                ) : null}
                 <time
                   dateTime={new Date(p.at).toISOString()}
                   title={formatExactTime(p.at)}
@@ -70,25 +75,35 @@ export function PipelineList({
                 </p>
               ) : null}
             </div>
-            <div className="row-span-2 flex flex-col items-end gap-1 text-body-s tabular-nums sm:row-span-1 sm:flex-row sm:items-center sm:gap-4">
-              <span className="inline-flex items-center gap-2">
-                <span className="font-semibold text-text">+{formatInt(total)} new</span>
-                {added.length > 0 ? (
-                  <span className="inline-flex items-center gap-1.5 text-caption text-text-muted">
-                    {added.map(([s, n]) => (
-                      <span key={s} className="inline-flex items-center gap-0.5">
-                        <SeverityMark severity={s} size={10} />
-                        {formatInt(n)}
-                        <span className="sr-only"> {SEVERITY_NAME[s].toLowerCase()}</span>
-                      </span>
-                    ))}
-                  </span>
-                ) : null}
+            {start ? (
+              <span className="row-span-2 text-body-s text-text-muted sm:row-span-1">
+                Starting point
               </span>
-              <span className="text-text-muted">
-                <span className="font-semibold text-text">−{formatInt(fixed)}</span> fixed
-              </span>
-            </div>
+            ) : (
+              <div className="row-span-2 flex flex-col items-end gap-1 text-body-s tabular-nums sm:row-span-1 sm:flex-row sm:items-center sm:gap-4">
+                <span className="inline-flex items-center gap-2">
+                  <span className="font-semibold text-text">+{formatInt(total)} new</span>
+                  {added.length > 0 ? (
+                    <span className="inline-flex items-center gap-1.5 text-caption text-text-muted">
+                      {added.map(([s, n]) => (
+                        <span key={s} className="inline-flex items-center gap-0.5">
+                          <SeverityMark severity={s} size={10} />
+                          {formatInt(n)}
+                          <span className="sr-only"> {SEVERITY_NAME[s].toLowerCase()}</span>
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="text-text-muted">
+                  <span className="font-semibold text-text">
+                    {fixed > 0 ? '−' : ''}
+                    {formatInt(fixed)}
+                  </span>{' '}
+                  fixed
+                </span>
+              </div>
+            )}
             <span className="inline-flex items-center gap-1.5 text-caption text-text-muted sm:text-body-s">
               <GateGlyph gate={p.gate ?? 'none'} size={10} />
               {p.gate ? GATE_NAME[p.gate] : 'No gate result'}

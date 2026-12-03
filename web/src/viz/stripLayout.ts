@@ -32,6 +32,8 @@ export interface PipelinePoint {
   coverage?: number | null;
   /** Display name; defaults to "#<pipelineId>". */
   label?: string;
+  /** The first scan of an artifact: its starting point, not a change. */
+  baseline?: boolean;
 }
 
 export interface StripPoint extends PipelinePoint {
