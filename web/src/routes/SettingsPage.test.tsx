@@ -95,6 +95,17 @@ function save() {
   fireEvent.click(within(bar).getByRole('button', { name: 'Save changes' }));
 }
 
+/** Chooses a section in the list, as a person would, once the page has loaded. */
+async function openSection(name: string) {
+  const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
+  const link = within(nav).getByRole('link', { name: new RegExp(`^${name}`) });
+  fireEvent.click(link);
+  await waitFor(() => expect(link).toHaveAttribute('aria-current', 'true'));
+  // The page also fades in for a moment; its content counts as visible after that.
+  const id = link.getAttribute('href')!.slice(1);
+  await waitFor(() => expect(document.getElementById(`section-${id}`)).toBeVisible());
+}
+
 describe('settings page', () => {
   it('shows an admin link in the navigation and groups the settings in sections', async () => {
     mockFetch(settingsApi());
@@ -104,19 +115,86 @@ describe('settings page', () => {
       '/settings',
     );
     await screen.findByLabelText('GitLab URL');
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'GitLab',
-      'Sign-in',
-      'Sessions',
-    ]);
+    expect(
+      screen.getAllByRole('heading', { level: 2, hidden: true }).map((h) => h.textContent),
+    ).toEqual(['GitLab', 'Sign-in', 'Sessions']);
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
     const links = within(nav).getAllByRole('link');
     expect(links.map((l) => l.textContent?.trim())).toEqual(['GitLab', 'Sign-in', 'Sessions']);
-    expect(links[2]).toHaveAttribute('href', '#section-sessions');
+    expect(links[2]).toHaveAttribute('href', '#sessions');
     expect(links[0]).toHaveAttribute('aria-current', 'true');
     fireEvent.click(links[2]);
     expect(links[2]).toHaveAttribute('aria-current', 'true');
     expect(links[0]).not.toHaveAttribute('aria-current');
+  });
+
+  describe('sections as tabs', () => {
+    const heading = (name: string) => screen.queryByRole('heading', { level: 2, name });
+
+    it('shows only the first section on load', async () => {
+      mockFetch(settingsApi());
+      renderApp('/settings');
+      await screen.findByLabelText('GitLab URL');
+      expect(heading('GitLab')).toBeVisible();
+      expect(heading('Sign-in')).not.toBeInTheDocument();
+      expect(heading('Sessions')).not.toBeInTheDocument();
+    });
+
+    it('shows the chosen section, hides the one before and puts it in the hash', async () => {
+      mockFetch(settingsApi());
+      renderApp('/settings');
+      await openSection('Sessions');
+      expect(heading('Sessions')).toBeVisible();
+      expect(heading('GitLab')).not.toBeInTheDocument();
+      expect(screen.getByTestId('hash')).toHaveTextContent('#sessions');
+      expect(screen.getByTestId('navigation')).toHaveTextContent('PUSH');
+    });
+
+    it.each([
+      ['#sessions', 'Sessions'],
+      ['#section-sessions', 'Sessions'],
+      ['#nope', 'GitLab'],
+    ])('opens the section %s names', async (hash, title) => {
+      mockFetch(settingsApi());
+      renderApp(`/settings${hash}`);
+      await screen.findByLabelText('GitLab URL');
+      expect(heading(title)).toBeVisible();
+      expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+    });
+
+    it('keeps an edit and the count while another section is shown', async () => {
+      mockFetch(settingsApi());
+      renderApp('/settings');
+      const url = await screen.findByLabelText('GitLab URL');
+      fireEvent.change(url, { target: { value: 'https://gitlab.other.example' } });
+      await openSection('Sessions');
+      expect(saveBar()).toHaveTextContent('1 unsaved change');
+      await openSection('GitLab');
+      expect(screen.getByLabelText('GitLab URL')).toHaveValue('https://gitlab.other.example');
+      expect(saveBar()).toHaveTextContent('1 unsaved change');
+    });
+
+    it('shows the section of a field that fails validation and focuses the field', async () => {
+      const withRetention = [
+        ...initial,
+        setting({
+          key: 'retention.days',
+          type: 'integer',
+          value: 90,
+          env_var: 'SCANOPSIS_RETENTION_DAYS',
+          description: 'Days kept',
+        }),
+      ];
+      mockFetch(settingsApi(undefined, withRetention));
+      renderApp('/settings');
+      const days = await screen.findByLabelText('Keep scan history for');
+      fireEvent.change(days, { target: { value: '1' } });
+      expect(days).not.toBeVisible();
+      save();
+      await waitFor(() => expect(days).toBeVisible());
+      expect(screen.getByTestId('hash')).toHaveTextContent('#retention');
+      await waitFor(() => expect(days).toHaveFocus());
+    });
   });
 
   it('leaves the backup schedule to the Backups page', async () => {
@@ -132,11 +210,9 @@ describe('settings page', () => {
     await screen.findByLabelText('GitLab URL');
     expect(document.querySelector('[data-setting^="backup."]')).toBeNull();
     expect(screen.queryByText(/^backup\./)).not.toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'GitLab',
-      'Sign-in',
-      'Sessions',
-    ]);
+    expect(
+      screen.getAllByRole('heading', { level: 2, hidden: true }).map((h) => h.textContent),
+    ).toEqual(['GitLab', 'Sign-in', 'Sessions']);
   });
 
   it('orders SonarQube before scan uploads and retention', async () => {
@@ -154,15 +230,11 @@ describe('settings page', () => {
     mockFetch(settingsApi(undefined, extra));
     renderApp('/settings');
     await screen.findByLabelText('GitLab URL');
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'GitLab',
-      'Sign-in',
-      'Sessions',
-      'SonarQube',
-      'Scan uploads',
-      'Retention',
-    ]);
+    expect(
+      screen.getAllByRole('heading', { level: 2, hidden: true }).map((h) => h.textContent),
+    ).toEqual(['GitLab', 'Sign-in', 'Sessions', 'SonarQube', 'Scan uploads', 'Retention']);
     expect(screen.getByLabelText('SonarQube URL')).toBeInTheDocument();
+    await openSection('Scan uploads');
     expect(
       screen.getByRole('switch', { name: 'Protected branches and tags only' }),
     ).not.toBeChecked();
@@ -178,10 +250,24 @@ describe('settings page', () => {
     expect(screen.getByLabelText('Groups that may sign in')).toHaveAccessibleDescription(
       'GitLab groups whose members may sign in. One per line.',
     );
-    expect(screen.getByLabelText('Idle timeout')).toHaveValue('8h');
-    expect(screen.getByRole('switch', { name: 'Local accounts' })).toBeChecked();
-    expect(screen.getByText('gitlab.allowed_groups')).toBeVisible();
     expect(container.textContent).toContain('Changed 3 hours ago');
+    await openSection('Sign-in');
+    expect(screen.getByRole('switch', { name: 'Local accounts' })).toBeChecked();
+    await openSection('Sessions');
+    expect(screen.getByLabelText('Idle timeout')).toHaveValue('8h');
+  });
+
+  it('keeps the key and the environment variable in a closed Details disclosure', async () => {
+    mockFetch(settingsApi());
+    renderApp('/settings');
+    const row = (await screen.findByLabelText('GitLab URL')).closest<HTMLElement>(
+      '[data-setting]',
+    )!;
+    expect(within(row).getByText('gitlab.url')).not.toBeVisible();
+    expect(within(row).getByText('SCANOPSIS_GITLAB_URL')).not.toBeVisible();
+    fireEvent.click(within(row).getByText('Details'));
+    expect(within(row).getByText('gitlab.url')).toBeVisible();
+    expect(within(row).getByText('SCANOPSIS_GITLAB_URL')).toBeVisible();
   });
 
   it('shows where each value comes from as a quiet tag with the details', async () => {
@@ -197,7 +283,11 @@ describe('settings page', () => {
       }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Set here\. Saved here by ada/ })).toHaveLength(
-      2,
+      1,
+    );
+    await openSection('Sessions');
+    expect(screen.getAllByRole('button', { name: /^Set here\. Saved here by ada/ })).toHaveLength(
+      1,
     );
   });
 
@@ -211,11 +301,13 @@ describe('settings page', () => {
       ]),
     );
     renderApp('/settings');
+    await openSection('Sign-in');
     expect(
       await screen.findByRole('button', {
         name: /^Set here\. Saved here by Scanopsis \(The server itself\), /,
       }),
     ).toBeInTheDocument();
+    await openSection('Sessions');
     expect(
       screen.getByRole('button', { name: /^Set here\. Saved here by root \(Local account\), / }),
     ).toBeInTheDocument();
@@ -225,12 +317,14 @@ describe('settings page', () => {
     const { calls } = mockFetch(settingsApi(() => json(200, { items: initial })));
     renderApp('/settings');
     const idle = await screen.findByLabelText('Idle timeout');
+    await openSection('Sessions');
     expect(saveBar()).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save changes', hidden: true })).toBeDisabled();
 
     fireEvent.change(idle, { target: { value: '30m' } });
     expect(saveBar()).toHaveTextContent('1 unsaved change');
     expect(screen.getByText('Unsaved')).toBeVisible();
+    await openSection('Sign-in');
     fireEvent.click(screen.getByRole('switch', { name: 'Local accounts' }));
     expect(saveBar()).toHaveTextContent('2 unsaved changes');
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
@@ -250,6 +344,7 @@ describe('settings page', () => {
     mockFetch(settingsApi());
     renderApp('/settings');
     const idle = await screen.findByLabelText('Idle timeout');
+    await openSection('Sessions');
     fireEvent.change(idle, { target: { value: '30m' } });
     fireEvent.click(screen.getByRole('button', { name: 'Undo Idle timeout' }));
     expect(idle).toHaveValue('8h');
@@ -285,6 +380,7 @@ describe('settings page', () => {
     fireEvent.change(await screen.findByLabelText('Groups that may sign in'), {
       target: { value: 'platform\n  ops \n\n' },
     });
+    await openSection('Sign-in');
     const local = screen.getByRole('switch', { name: 'Local accounts' });
     fireEvent.click(local);
     expect(local).not.toBeChecked();
@@ -299,6 +395,7 @@ describe('settings page', () => {
   it('warns before local accounts are turned off', async () => {
     mockFetch(settingsApi());
     renderApp('/settings');
+    await openSection('Sign-in');
     const toggle = await screen.findByRole('switch', { name: 'Local accounts' });
     expect(screen.queryByText(/Make sure GitLab sign-in works/)).not.toBeInTheDocument();
     fireEvent.click(toggle);
@@ -337,6 +434,7 @@ describe('settings page', () => {
     it('is a switch labelled GitLab accounts in the Sign-in section', async () => {
       mockFetch(settingsApi(undefined, signIn()));
       renderApp('/settings');
+      await openSection('Sign-in');
       const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
       expect(toggle).toBeChecked();
       expect(toggle).toHaveAccessibleDescription(
@@ -362,6 +460,7 @@ describe('settings page', () => {
       ];
       const { calls } = mockFetch(settingsApi(async () => json(200, { items }), items));
       renderApp('/settings');
+      await openSection('Sign-in');
       const toggle = await screen.findByRole('switch', { name: 'GitLab sign-up' });
       expect(toggle).not.toBeChecked();
       const section = screen.getByRole('region', { name: 'Sign-in' });
@@ -377,6 +476,7 @@ describe('settings page', () => {
         settingsApi(() => json(200, { items: signIn({ on: false }) }), signIn()),
       );
       renderApp('/settings');
+      await openSection('Sign-in');
       const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
       expect(screen.queryByText(warning)).not.toBeInTheDocument();
       fireEvent.click(toggle);
@@ -405,11 +505,12 @@ describe('settings page', () => {
       );
       mockFetch(settingsApi(undefined, saved));
       renderApp('/settings');
+      await openSection('Sign-in');
       const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
       expect(screen.queryByText(warning)).not.toBeInTheDocument();
       fireEvent.click(
-        screen.getByRole('button', {
-          name: /^Reset to environment or default\s?for GitLab accounts$/,
+        within(toggle.closest<HTMLElement>('[data-setting]')!).getByRole('button', {
+          name: 'Reset to environment or default',
         }),
       );
       expect(screen.getByText(warning)).toBeVisible();
@@ -421,8 +522,10 @@ describe('settings page', () => {
     it('says it is not active yet while the GitLab credentials are missing', async () => {
       mockFetch(settingsApi(undefined, signIn({ configured: false })));
       renderApp('/settings');
+      await openSection('Sign-in');
       const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
-      expect(screen.getByText(notActive)).toBeVisible();
+      // The page is still fading in for a moment.
+      await waitFor(() => expect(screen.getByText(notActive)).toBeVisible());
       expect(toggle).toHaveAccessibleDescription(expect.stringContaining(notActive));
       // Switched off, there is nothing to activate.
       fireEvent.click(toggle);
@@ -432,11 +535,12 @@ describe('settings page', () => {
     it('says nothing about the credentials while the switch is off', async () => {
       mockFetch(settingsApi(undefined, signIn({ on: false, configured: false })));
       renderApp('/settings');
+      await openSection('Sign-in');
       const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
       expect(toggle).not.toBeChecked();
       expect(screen.queryByText(notActive)).not.toBeInTheDocument();
       fireEvent.click(toggle);
-      expect(screen.getByText(notActive)).toBeVisible();
+      await waitFor(() => expect(screen.getByText(notActive)).toBeVisible());
     });
 
     it('shows a refusal from the server on the switch', async () => {
@@ -456,6 +560,7 @@ describe('settings page', () => {
         ),
       );
       renderApp('/settings');
+      await openSection('Sign-in');
       const toggle = await screen.findByRole('switch', { name: 'GitLab accounts' });
       fireEvent.click(toggle);
       save();
@@ -518,16 +623,20 @@ describe('settings page', () => {
     const { calls } = mockFetch(settingsApi(() => json(200, { items: initial })));
     renderApp('/settings');
     await screen.findByLabelText('Idle timeout');
-    // Only values saved here can be reset.
-    expect(
-      screen.queryByRole('button', { name: /^Reset to environment or default\s?for GitLab URL$/ }),
-    ).not.toBeInTheDocument();
-    const reset = () =>
-      fireEvent.click(
-        screen.getByRole('button', {
-          name: /^Reset to environment or default\s?for Idle timeout$/,
-        }),
+    const resetIn = (label: string) =>
+      within(screen.getByLabelText(label).closest<HTMLElement>('[data-setting]')!).queryByRole(
+        'button',
+        { name: 'Reset to environment or default' },
       );
+    // Only values saved here, or edited and not saved yet, can be reset.
+    expect(resetIn('GitLab URL')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('GitLab URL'), { target: { value: 'https://x.test' } });
+    expect(resetIn('GitLab URL')).toBeInTheDocument();
+    expect(resetIn('GitLab URL')).toHaveTextContent('');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo GitLab URL' }));
+    expect(resetIn('GitLab URL')).not.toBeInTheDocument();
+    await openSection('Sessions');
+    const reset = () => fireEvent.click(resetIn('Idle timeout')!);
     reset();
     expect(screen.getByText('Resets on save')).toBeVisible();
     expect(saveBar()).toHaveTextContent('1 unsaved change');
@@ -591,6 +700,7 @@ describe('settings page', () => {
     it('shows a number input in days with its limits in a Retention section', async () => {
       mockFetch(settingsApi(undefined, withRetention));
       renderApp('/settings');
+      await openSection('Retention');
       const input = await screen.findByLabelText('Keep scan history for');
       expect(input).toHaveAttribute('type', 'number');
       expect(input).toHaveAttribute('min', '7');
@@ -652,7 +762,10 @@ describe('settings page', () => {
       const input = await screen.findByLabelText('Keep scan history for');
       fireEvent.change(input, { target: { value: '30' } });
       save();
-      expect(await screen.findByText('Must be a whole number from 7 to 3650.')).toBeVisible();
+      // The server's refusal shows the Retention section first.
+      await waitFor(() =>
+        expect(screen.getByText('Must be a whole number from 7 to 3650.')).toBeVisible(),
+      );
       expect(input).toHaveAttribute('aria-invalid', 'true');
     });
   });

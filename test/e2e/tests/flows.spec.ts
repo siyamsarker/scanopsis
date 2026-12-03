@@ -9,6 +9,7 @@ import {
   accountMenu,
   choose,
   cspViolations,
+  openSettingsSection,
   select,
   signOut,
   watchCsp,
@@ -209,6 +210,7 @@ test('4. settings: GitLab sign-in is configured and the secret stays hidden', as
   await expect(root.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
   // Local sign-in cannot be turned off while GitLab is not configured.
+  await openSettingsSection(root, 'Sign-in');
   const local = root.getByRole('switch', { name: 'Local accounts' });
   const saveBar = root.getByRole('region', { name: 'Unsaved changes' });
   await expect(local).toBeChecked();
@@ -230,10 +232,12 @@ test('4. settings: GitLab sign-in is configured and the secret stays hidden', as
   await expect(local).toBeChecked();
 
   // Configure GitLab against the fake provider.
+  await openSettingsSection(root, 'GitLab');
   await root.getByLabel('GitLab URL', { exact: true }).fill('http://fake-gitlab:19000');
   await root.getByLabel('Application ID', { exact: true }).fill('e2e-client');
   await root.getByLabel('Application secret', { exact: true }).fill(gitlabSecret);
   // GitLab sign-in stays off until its switch is turned on.
+  await openSettingsSection(root, 'Sign-in');
   const gitlabSwitch = root.getByRole('switch', { name: 'GitLab accounts' });
   await expect(gitlabSwitch).not.toBeChecked();
   await gitlabSwitch.click();
@@ -316,6 +320,7 @@ test('6. an administrator promotes a viewer', async () => {
 test('7. the group allow-list admits subgroups and refuses others', async ({ browser }) => {
   await root.goto('/settings');
   await root.getByLabel('Groups that may sign in', { exact: true }).fill('platform');
+  await openSettingsSection(root, 'Sign-in');
   // With GitLab sign-up on, members of the allowed groups get a viewer account.
   const signUp = root.getByRole('switch', { name: 'GitLab sign-up' });
   await expect(signUp).not.toBeChecked();
@@ -562,6 +567,7 @@ test('24. an administrator disables, enables and deletes users', async () => {
 
 test('25. a settings change is audited with the values before and after', async () => {
   await root.goto('/settings');
+  await openSettingsSection(root, 'Sessions');
   await root.getByLabel('Idle timeout', { exact: true }).fill('45m');
   await root.getByRole('button', { name: 'Save changes' }).click();
   await expect(root.getByText('Settings saved', { exact: true })).toBeVisible();

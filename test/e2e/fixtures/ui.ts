@@ -22,6 +22,15 @@ export async function signOut(page: Page): Promise<void> {
 }
 
 /** The select (a combobox) named by its label. */
+/** Shows one section of the Settings page; only one is on screen at a time. */
+export async function openSettingsSection(page: Page, name: string): Promise<void> {
+  const link = page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name });
+  await link.click();
+  await expect(link).toHaveAttribute('aria-current', 'true');
+}
+
 export function select(page: Page, label: string): Locator {
   return page.getByRole('combobox', { name: label, exact: true });
 }

@@ -3,6 +3,7 @@
 
 import { CircleAlert, RotateCcw, TriangleAlert, Undo2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { describeError } from '../api/errors';
 import {
   SettingsValidationError,
@@ -22,7 +23,7 @@ import { toast } from '../components/Toast';
 import { UpdateDialog } from '../components/shell/UpdateNotice';
 import { Tooltip } from '../components/Tooltip';
 import { formatExactTime } from '../format';
-import { buttonClass, inputClass, monoInputClass } from '../ui';
+import { buttonClass, iconButtonClass, inputClass, monoInputClass } from '../ui';
 import { actorLabel } from './admin/actors';
 import { Problem, When } from './admin/kit';
 import { groupOf, settingGroups, settingLabel, type SettingGroup } from './admin/settingLabels';
@@ -276,6 +277,9 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
   const statusId = `${id}-status`;
   const isUpdateSwitch = setting.key === 'updates.check_enabled';
   const changed = draft !== undefined || willReset;
+  // Only a value set here, or one edited and not yet saved, has anything to reset.
+  const resettable = !willReset && (setting.source === 'ui' || draft !== undefined);
+  const resetLabel = `Reset to ${setting.env_var ? 'environment or default' : 'default'}`;
   const turningOff = original === true && draft === false;
   const disablingLocal = setting.key === 'auth.local_login_enabled' && turningOff;
   const isGitLabSwitch = setting.key === 'auth.gitlab_login_enabled';
@@ -305,14 +309,29 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
     <div
       data-setting={setting.key}
       className={`relative grid gap-x-8 gap-y-3 px-5 py-5 sm:px-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] ${
-        changed ? 'bg-[color-mix(in_srgb,var(--brand)_5%,transparent)]' : ''
-      }`}
+        resettable ? 'pt-9' : ''
+      } ${changed ? 'bg-[color-mix(in_srgb,var(--brand)_5%,transparent)]' : ''}`}
     >
       {changed ? (
         <span
           aria-hidden="true"
           className="absolute inset-y-3 left-0 w-[3px] rounded-r-full bg-brand"
         />
+      ) : null}
+      {resettable ? (
+        <Tooltip content={resetLabel}>
+          <button
+            type="button"
+            aria-label={resetLabel}
+            className={`${iconButtonClass('ghost', 'sm')} absolute top-1.5 right-2 !size-7 text-text-faint hover:text-text`}
+            onClick={() => {
+              onDraft(setting.key, undefined);
+              onReset(setting.key, true);
+            }}
+          >
+            <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </Tooltip>
       ) : null}
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
@@ -338,8 +357,22 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
           {setting.source === 'ui' && setting.updated_at ? (
             <When at={setting.updated_at} prefix="Changed" />
           ) : null}
-          <span className="font-mono">{setting.key}</span>
         </p>
+        <details className="group mt-2 text-caption text-text-faint">
+          <summary className="w-fit cursor-pointer rounded-tag select-none hover:text-text-muted">
+            Details
+          </summary>
+          <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+            <dt>Key</dt>
+            <dd className="font-mono break-all">{setting.key}</dd>
+            {setting.env_var ? (
+              <>
+                <dt>Environment variable</dt>
+                <dd className="font-mono break-all">{setting.env_var}</dd>
+              </>
+            ) : null}
+          </dl>
+        </details>
       </div>
       <div className="flex min-w-0 flex-col items-start gap-2">
         <div className="w-full">
@@ -377,62 +410,36 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
         ) : null}
         {isUpdateSwitch ? <UpdateStatusLine id={statusId} /> : null}
         {error ? <Problem id={errorId}>{error}</Problem> : null}
-        {setting.source === 'ui' || changed ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {changed ? (
-              <button
-                type="button"
-                className={buttonClass('ghost', 'sm')}
-                onClick={() => {
-                  onDraft(setting.key, undefined);
-                  onReset(setting.key, false);
-                }}
-              >
-                <Undo2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                Undo <span className="sr-only">{settingLabel(setting.key)}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={buttonClass('ghost', 'sm')}
-                onClick={() => {
-                  onDraft(setting.key, undefined);
-                  onReset(setting.key, true);
-                }}
-              >
-                <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
-                Reset to {setting.env_var ? 'environment or default' : 'default'}{' '}
-                <span className="sr-only">for {settingLabel(setting.key)}</span>
-              </button>
-            )}
-          </div>
+        {changed ? (
+          <button
+            type="button"
+            className={buttonClass('ghost', 'sm')}
+            onClick={() => {
+              onDraft(setting.key, undefined);
+              onReset(setting.key, false);
+            }}
+          >
+            <Undo2 size={14} strokeWidth={1.75} aria-hidden="true" />
+            Undo <span className="sr-only">{settingLabel(setting.key)}</span>
+          </button>
         ) : null}
       </div>
     </div>
   );
 }
 
-/** The section whose heading is nearest the top of the viewport. */
-function useCurrentSection(ids: readonly string[]) {
-  const [current, setCurrent] = useState(ids[0]);
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return;
-    const seen = new Map<string, boolean>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) seen.set(entry.target.id, entry.isIntersecting);
-        const first = ids.find((id) => seen.get(`section-${id}`));
-        if (first) setCurrent(first);
-      },
-      { rootMargin: '-15% 0px -60% 0px' },
-    );
-    for (const id of ids) {
-      const el = document.getElementById(`section-${id}`);
-      if (el) observer.observe(el);
-    }
-    return () => observer.disconnect();
-  }, [ids]);
-  return [current, setCurrent] as const;
+/**
+ * The shown section is the one the URL hash names (`#sessions`; the older
+ * `#section-sessions` still works), the first one when it names none.
+ * Choosing a section pushes a history entry, so Back returns to the last one.
+ */
+function useShownSection(ids: readonly string[]) {
+  const { hash } = useLocation();
+  const navigate = useNavigate();
+  const wanted = hash.replace(/^#(section-)?/, '');
+  const shown = ids.find((id) => id === wanted) ?? ids[0];
+  const show = (id: string, replace = false) => navigate({ hash: `#${id}` }, { replace });
+  return [shown, show] as const;
 }
 
 function SettingsForm({ settings }: { settings: Setting[] }) {
@@ -451,7 +458,8 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
   );
   const ids = useMemo(() => groups.map((g) => g.id), [groups]);
   const gitlabReady = useMemo(() => gitlabConfigured(settings), [settings]);
-  const [current, setCurrent] = useCurrentSection(ids);
+  const [current, showSection] = useShownSection(ids);
+  const focusKey = useRef<string | null>(null);
 
   const dirtyKeys = new Set([...Object.keys(drafts), ...resets]);
   const dirty = dirtyKeys.size;
@@ -502,19 +510,25 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
     update.reset();
   }
 
+  // The section holding the first error is shown first; the effect below then
+  // finds its field, which a hidden section would not let it focus.
   function focusFirstError(keys: string[]) {
-    window.requestAnimationFrame(() => {
-      const row = keys
-        .map((key) =>
-          form.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(key)}"]`),
-        )
-        .find(Boolean);
-      row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      row
-        ?.querySelector<HTMLElement>('input, textarea, button[role="switch"]')
-        ?.focus({ preventScroll: true });
-    });
+    const first = keys.find((key) => settings.some((s) => s.key === key));
+    if (!first) return;
+    showSection(groupOf(first), true);
+    focusKey.current = first;
   }
+
+  useEffect(() => {
+    const key = focusKey.current;
+    if (!key || groupOf(key) !== current) return;
+    focusKey.current = null;
+    const row = form.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(key)}"]`);
+    row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row
+      ?.querySelector<HTMLElement>('input, textarea, button[role="switch"]')
+      ?.focus({ preventScroll: true });
+  });
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -560,9 +574,12 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
             return (
               <li key={g.id} className="shrink-0">
                 <a
-                  href={`#section-${g.id}`}
+                  href={`#${g.id}`}
                   aria-current={active ? 'true' : undefined}
-                  onClick={() => setCurrent(g.id)}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    showSection(g.id);
+                  }}
                   className={`relative flex min-h-9 items-center justify-between gap-3 rounded-inner px-3 text-body-s whitespace-nowrap transition-colors duration-micro pointer-coarse:min-h-11 ${
                     active
                       ? 'bg-surface-raised font-medium text-text shadow-[inset_0_0_0_1px_var(--line)]'
@@ -599,7 +616,7 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
             key={g.id}
             id={`section-${g.id}`}
             aria-labelledby={`heading-${g.id}`}
-            className="scroll-mt-20 lg:scroll-mt-8"
+            hidden={g.id !== current}
           >
             <h2 id={`heading-${g.id}`} className="text-h3 font-semibold tracking-tight text-text">
               {g.title}

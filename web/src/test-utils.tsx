@@ -59,6 +59,7 @@ function LocationProbe() {
   return (
     <>
       <output data-testid="location">{location.pathname + location.search}</output>
+      <output data-testid="hash">{location.hash}</output>
       <output data-testid="navigation">{navigation}</output>
     </>
   );
