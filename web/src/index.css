@@ -713,21 +713,8 @@ body {
  */
 .verdict-band {
   --band-color: transparent;
-  --band-pad-x: 1rem;
-  --band-pad-y: 1.5rem;
   overflow: clip;
   isolation: isolate;
-}
-@media (min-width: 640px) {
-  .verdict-band {
-    --band-pad-x: 1.5rem;
-    --band-pad-y: 2rem;
-  }
-}
-@media (min-width: 1024px) {
-  .verdict-band {
-    --band-pad-x: 2rem;
-  }
 }
 .verdict-band[data-tone='critical'] {
   --band-color: var(--sev-critical);
@@ -744,6 +731,9 @@ body {
 .verdict-band[data-tone='unknown'] {
   --band-color: var(--sev-unknown);
 }
+.verdict-band[data-tone='fail'] {
+  --band-color: var(--fail);
+}
 .verdict-band[data-tone='ok'] {
   --band-color: var(--ok);
 }
@@ -755,14 +745,17 @@ body {
   background: var(--band-color);
   pointer-events: none;
 }
-.verdict-band::after {
+.verdict-ring {
+  position: relative;
+}
+.verdict-ring::before {
   content: '';
   position: absolute;
-  /* Centred on the 168px ring. */
-  left: calc(var(--band-pad-x) + 84px - 180px);
-  top: calc(var(--band-pad-y) + 84px - 180px);
+  left: 50%;
+  top: 50%;
   width: 360px;
   height: 360px;
+  transform: translate(-50%, -50%);
   z-index: -1;
   background: radial-gradient(
     closest-side,

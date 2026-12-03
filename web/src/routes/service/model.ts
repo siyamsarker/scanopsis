@@ -235,18 +235,17 @@ export function verdictTone(input: Pick<VerdictInput, 'gate' | 'counts'>): Verdi
   return 'ok';
 }
 
-export type BandTone = Severity | 'ok' | 'none';
+export type BandTone = Severity | 'fail' | 'ok' | 'none';
 
 /**
- * The tone of the service header line: the worst open severity, --ok when
- * the gate passed with nothing open, nothing when there is no verdict. A
- * failed gate with nothing open still reads as critical, as the verdict
- * tone does.
+ * The tone of the service header line: fail when the gate failed, else the
+ * worst open severity, ok when nothing is open, none only when there is no
+ * data at all (as the verdict tone does).
  */
 export function bandTone(input: Pick<VerdictInput, 'gate' | 'counts'>): BandTone {
-  if (input.counts === null) return input.gate === 'fail' ? 'critical' : 'none';
+  if (input.gate === 'fail') return 'fail';
+  if (input.counts === null) return 'none';
   for (const s of SEVERITIES) if ((input.counts[s] ?? 0) > 0) return s;
-  if (input.gate === 'fail') return 'critical';
   return 'ok';
 }
 

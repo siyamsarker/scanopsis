@@ -3,6 +3,7 @@
 
 import type { SonarAnalysis } from '../../api/service';
 import {
+  bandTone,
   coverageSource,
   coverageValue,
   measureDelta,
@@ -275,5 +276,25 @@ describe('SonarQube helpers', () => {
     expect(conditionRequirement({ ...c, operator: 'NE' })).toBe('exactly 80%');
     expect(conditionRequirement({ ...c, operator: 'ODD' })).toBe('ODD 80%');
     expect(conditionValue({ ...c, value: null, status: 'NO_VALUE' })).toBe('Not available');
+  });
+});
+
+describe('bandTone', () => {
+  const c = (over: Partial<typeof zero>) => ({ ...zero, ...over });
+  it('uses the worst open severity', () => {
+    expect(bandTone({ gate: 'pass', counts: c({ critical: 1, low: 2 }) })).toBe('critical');
+    expect(bandTone({ gate: 'pass', counts: c({ medium: 3, low: 1 }) })).toBe('medium');
+    expect(bandTone({ gate: 'pass', counts: c({ low: 1 }) })).toBe('low');
+  });
+  it('keeps a failed gate on the fail colour', () => {
+    expect(bandTone({ gate: 'fail', counts: c({ low: 1 }) })).toBe('fail');
+    expect(bandTone({ gate: 'fail', counts: c({}) })).toBe('fail');
+  });
+  it('is ok when nothing is open and the gate did not fail', () => {
+    expect(bandTone({ gate: 'pass', counts: c({}) })).toBe('ok');
+    expect(bandTone({ counts: c({}) })).toBe('ok');
+  });
+  it('has no tone without data', () => {
+    expect(bandTone({ counts: null })).toBe('none');
   });
 });

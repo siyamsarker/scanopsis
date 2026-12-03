@@ -264,9 +264,14 @@ describe('service dashboard', () => {
   });
 
   it('marks the header with the worst open severity and no tinted background', async () => {
-    setup();
+    setup('/services/7', {
+      overrides: (call) =>
+        call.path.startsWith('/api/v1/services/7/sonar')
+          ? json(200, { ...sonar, latest: { ...sonar.latest, quality_gate_status: 'OK' } })
+          : undefined,
+    });
     const band = await screen.findByTestId('verdict-band');
-    expect(band).toHaveAttribute('data-tone', 'critical');
+    await waitFor(() => expect(band).toHaveAttribute('data-tone', 'critical'));
     expect(band.className).not.toMatch(/tint|wash|bg-sev|bg-\[/);
   });
 

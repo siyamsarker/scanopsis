@@ -76,15 +76,16 @@ export function VerdictBand({
       data-tone={tone}
     >
       <div className="flex flex-col gap-6 md:flex-row md:items-center md:gap-8">
-        <RiskIris
-          counts={verdict.counts}
-          gate={gate}
-          size={168}
-          name={service.name}
-          caption="risk points"
-          animate={animate}
-          className="shrink-0 self-start md:self-center"
-        />
+        <div className="verdict-ring shrink-0 self-start md:self-center">
+          <RiskIris
+            counts={verdict.counts}
+            gate={gate}
+            size={168}
+            name={service.name}
+            caption="risk points"
+            animate={animate}
+          />
+        </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
             <div className="min-w-0">
