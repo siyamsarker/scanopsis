@@ -19,6 +19,7 @@ import { useCssom } from '../../components/cssom';
 import { SeverityMark } from '../../components/SeverityMark';
 import { SEVERITY_LABEL, severityKey } from '../../components/severityModel';
 import { SkeletonTable } from '../../components/states';
+import { usePhone } from '../../components/usePhone';
 import { countOf, formatExactTime, formatInt, relativeTime } from '../../format';
 import { DistributionMini } from '../../viz';
 import {
@@ -33,6 +34,8 @@ import {
 
 const ROW = 64;
 const GROUP = 56;
+/** A phone card before it is measured: two lines and a title of about two. */
+const CARD = 112;
 
 type Item =
   | { type: 'group'; group: FindingGroup; expanded: boolean; level: 1 }
@@ -63,6 +66,59 @@ export function targetLabel(target: string, artifact: string) {
 export function findingTarget(v: Pick<Vulnerability, 'target' | 'artifact_key' | 'artifact_name'>) {
   const byKey = targetLabel(v.target, v.artifact_key);
   return byKey !== v.target ? byKey : targetLabel(v.target, v.artifact_name);
+}
+
+/** The phone card of a finding: two lines and the title, which wraps. */
+function FindingCard({
+  vuln: v,
+  sev,
+}: {
+  vuln: Vulnerability;
+  sev: ReturnType<typeof severityKey>;
+}) {
+  const fixed = isFixable(v);
+  return (
+    <div data-testid="finding-card" className="min-w-0 py-3 sm:hidden">
+      <div className="flex items-center gap-2">
+        <SeverityMark severity={sev} size={13} />
+        <span className={`tone-${sev} tone-ink text-small font-medium`}>{SEVERITY_LABEL[sev]}</span>
+        <span className="min-w-0 font-mono text-body-s font-medium break-all text-text">
+          {v.vuln_id}
+        </span>
+        {v.suppressed ? (
+          <span className="tag shrink-0" title={v.suppression || undefined}>
+            Suppressed
+          </span>
+        ) : null}
+        <time
+          dateTime={v.first_seen_at}
+          title={formatExactTime(v.first_seen_at)}
+          className="ml-auto shrink-0 text-caption text-text-muted"
+        >
+          {relativeTime(v.first_seen_at)}
+        </time>
+      </div>
+      <p
+        className="mt-1 min-w-0 font-mono text-small text-text-muted"
+        title={`${v.pkg_name} ${v.installed_version} → ${fixed ? v.fixed_version : 'no fix'}`}
+      >
+        <span className="text-text">{v.pkg_name}</span>{' '}
+        <span className="break-all">{v.installed_version}</span>
+        <span aria-hidden="true" className="px-1.5 font-sans text-text-faint">
+          →
+        </span>
+        <span className="sr-only"> fixed in </span>
+        {fixed ? (
+          <span className="tone-ok tone-ink break-all">{v.fixed_version}</span>
+        ) : (
+          <span className="font-sans text-text-faint">no fix yet</span>
+        )}
+      </p>
+      <p className="mt-1 text-body-s break-words text-text-muted" title={v.title}>
+        {v.title || 'No title reported'}
+      </p>
+    </div>
+  );
 }
 
 /** "pkg@1.0 → 1.1" in one truncating line; the fixed version in the ok colour. */
@@ -125,17 +181,27 @@ function Positioned({
   start,
   children,
   className,
+  measureRef,
   ...rest
 }: {
   start: number;
   children: ReactNode;
   className: string;
+  /** The virtualizer's measuring ref, for items whose height depends on their content. */
+  measureRef?: (el: HTMLDivElement | null) => void;
 } & HTMLAttributes<HTMLDivElement> &
   Record<`data-${string}`, string | number | undefined>) {
   const ref = useRef<HTMLDivElement>(null);
   useCssom(ref, { transform: `translateY(${start}px)` });
   return (
-    <div ref={ref} className={className} {...rest}>
+    <div
+      ref={(el) => {
+        ref.current = el;
+        measureRef?.(el);
+      }}
+      className={className}
+      {...rest}
+    >
       {children}
     </div>
   );
@@ -210,16 +276,17 @@ export function FindingsList({
     return () => observer.disconnect();
   }, [shown]);
 
+  const phone = usePhone();
   const virtualizer = useWindowVirtualizer({
     count: items.length,
-    estimateSize: (index) => (items[index]?.type === 'group' ? GROUP : ROW),
+    estimateSize: (index) => (items[index]?.type === 'group' ? GROUP : phone ? CARD : ROW),
     overscan: 12,
     scrollMargin: margin,
   });
 
   useEffect(() => {
     virtualizer.measure();
-  }, [items, virtualizer]);
+  }, [items, phone, virtualizer]);
 
   useCssom(bodyRef, { height: `${virtualizer.getTotalSize()}px` });
 
@@ -393,6 +460,8 @@ export function FindingsList({
             'data-item-index': index,
             'data-roving': 'row',
             tabIndex: focusable ? 0 : -1,
+            'data-index': index,
+            measureRef: virtualizer.measureElement,
             onFocus: () => setActive(index),
           };
           if (item.type === 'group') {
@@ -428,47 +497,61 @@ export function FindingsList({
                 setActive(index);
                 onOpen(v);
               }}
-              className={`group/row absolute inset-x-0 top-0 ${ROW_GRID} h-16 cursor-pointer content-center items-center border-b border-line/70 px-3 transition-[background-color,box-shadow] duration-micro hover:bg-wash sm:px-4 ${tree ? 'sm:pl-8' : ''} ${open ? 'bg-wash shadow-[inset_2px_0_0_var(--brand)]' : ''} ${v.suppressed ? 'opacity-70' : ''}`}
+              className={`group/row absolute inset-x-0 top-0 ${phone ? '' : `${ROW_GRID} h-16 content-center items-center`} cursor-pointer border-b border-line/70 px-3 transition-[background-color,box-shadow] duration-micro hover:bg-wash sm:px-4 ${tree ? 'sm:pl-8' : ''} ${open ? 'bg-wash shadow-[inset_2px_0_0_var(--brand)]' : ''} ${v.suppressed ? 'opacity-70' : ''}`}
             >
-              <span role="gridcell" className="flex items-center gap-2">
-                <SeverityMark severity={sev} size={13} />
-                <span className={`tone-${sev} tone-ink text-small font-medium max-sm:sr-only`}>
-                  {SEVERITY_LABEL[sev]}
+              {phone ? (
+                <span role="gridcell" className="block min-w-0">
+                  <FindingCard vuln={v} sev={sev} />
                 </span>
-              </span>
-              <span role="gridcell" className="min-w-0">
-                <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="shrink-0 font-mono text-body-s font-medium text-text">
-                    {v.vuln_id}
-                  </span>
-                  <span className="min-w-0 truncate text-body-s text-text-muted" title={v.title}>
-                    {v.title || 'No title reported'}
-                  </span>
-                  {v.suppressed ? (
-                    <span className="tag shrink-0" title={v.suppression || undefined}>
-                      Suppressed
+              ) : (
+                <>
+                  <span role="gridcell" className="flex items-center gap-2">
+                    <SeverityMark severity={sev} size={13} />
+                    <span className={`tone-${sev} tone-ink text-small font-medium max-sm:sr-only`}>
+                      {SEVERITY_LABEL[sev]}
                     </span>
-                  ) : null}
-                </span>
-                <VersionLine vuln={v} className="mt-1" />
-              </span>
-              <span role="gridcell" className="hidden min-w-0 md:block">
-                <span className="block truncate text-body-s text-text" title={v.artifact_name}>
-                  {artifactLabelOf(v)}
-                </span>
-                <span className="mt-1 block truncate text-caption text-text-faint" title={v.target}>
-                  {findingTarget(v)}
-                </span>
-              </span>
-              <span role="gridcell" className="hidden text-right md:block">
-                <time
-                  dateTime={v.first_seen_at}
-                  title={formatExactTime(v.first_seen_at)}
-                  className="text-body-s text-text-muted"
-                >
-                  {relativeTime(v.first_seen_at)}
-                </time>
-              </span>
+                  </span>
+                  <span role="gridcell" className="min-w-0">
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <span className="shrink-0 font-mono text-body-s font-medium text-text">
+                        {v.vuln_id}
+                      </span>
+                      <span
+                        className="min-w-0 truncate text-body-s text-text-muted"
+                        title={v.title}
+                      >
+                        {v.title || 'No title reported'}
+                      </span>
+                      {v.suppressed ? (
+                        <span className="tag shrink-0" title={v.suppression || undefined}>
+                          Suppressed
+                        </span>
+                      ) : null}
+                    </span>
+                    <VersionLine vuln={v} className="mt-1" />
+                  </span>
+                  <span role="gridcell" className="hidden min-w-0 md:block">
+                    <span className="block truncate text-body-s text-text" title={v.artifact_name}>
+                      {artifactLabelOf(v)}
+                    </span>
+                    <span
+                      className="mt-1 block truncate text-caption text-text-faint"
+                      title={v.target}
+                    >
+                      {findingTarget(v)}
+                    </span>
+                  </span>
+                  <span role="gridcell" className="hidden text-right md:block">
+                    <time
+                      dateTime={v.first_seen_at}
+                      title={formatExactTime(v.first_seen_at)}
+                      className="text-body-s text-text-muted"
+                    >
+                      {relativeTime(v.first_seen_at)}
+                    </time>
+                  </span>
+                </>
+              )}
             </Positioned>
           );
         })}

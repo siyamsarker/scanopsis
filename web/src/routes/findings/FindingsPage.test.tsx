@@ -3,6 +3,7 @@
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Vulnerability } from '../../api/findings';
+import { relativeTime } from '../../format';
 import {
   chooseOption,
   json,
@@ -491,6 +492,73 @@ describe('findings explorer', () => {
     fireEvent.keyDown(close, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(bodyRows()[0]).toHaveFocus());
+  });
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('max-width'),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+    });
+    const cards = () => screen.getAllByTestId('finding-card');
+    const LONG = 'a'.repeat(40);
+
+    it('shows each finding as a card instead of a table row', async () => {
+      mockFetch(api());
+      renderApp('/services/5/findings');
+      await summary('7 vulnerabilities, 6 fixable');
+      expect(cards()).toHaveLength(7);
+      const card = cards()[0];
+      expect(card).toHaveTextContent('Critical');
+      expect(within(card).getByText('CVE-2024-0001')).toHaveClass('font-mono');
+      expect(card.querySelector('time')).toHaveTextContent(relativeTime('2026-11-01T00:00:00Z'));
+      expect(card).toHaveTextContent(/openssl 3\.0\.1.*3\.0\.9/);
+      expect(within(card).getByText('Title 1')).toHaveClass('break-words');
+      expect(card).toHaveClass('sm:hidden');
+      expect(within(cards()[4]).getByText('no fix yet')).toBeInTheDocument();
+    });
+
+    it('lets a long installed version wrap', async () => {
+      mockFetch(
+        api(({ path }) =>
+          path.startsWith('/api/v1/services/5/vulnerabilities')
+            ? json(200, { items: [vuln(1, { installed_version: LONG })], next_after: null })
+            : undefined,
+        ),
+      );
+      renderApp('/services/5/findings');
+      await screen.findByTestId('finding-card');
+      expect(within(cards()[0]).getByText(LONG)).toHaveClass('break-all');
+    });
+
+    it('opens the drawer from a tap or Enter and gives focus back', async () => {
+      mockFetch(api());
+      renderApp('/services/5/findings');
+      await summary('7 vulnerabilities, 6 fixable');
+      const first = cards()[0].closest('[role="row"]') as HTMLElement;
+      first.focus();
+      fireEvent.click(cards()[0]);
+      let dialog = await screen.findByRole('dialog', { name: /CVE-2024-0001/ });
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(first).toHaveFocus());
+      fireEvent.keyDown(first, { key: 'Enter' });
+      dialog = await screen.findByRole('dialog', { name: /CVE-2024-0001/ });
+      expect(dialog).toBeInTheDocument();
+    });
+
+    it('marks a suppressed finding like the table does', async () => {
+      mockFetch(api());
+      renderApp('/services/5/findings?suppressed=true&q=curl');
+      await summary('1 vulnerability, 1 fixable');
+      expect(within(cards()[0]).getByText('Suppressed')).toHaveAttribute(
+        'title',
+        'vendor not affected',
+      );
+    });
   });
 
   it('shows the suppression reason in the drawer', async () => {
