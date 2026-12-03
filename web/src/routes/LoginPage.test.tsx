@@ -3,6 +3,7 @@
 
 import { fireEvent, screen } from '@testing-library/react';
 import { createQueryClient } from '../api/queryClient';
+import { readRecentServices, recordRecentService } from '../components/shell/recentServices';
 import {
   apiError,
   json,
@@ -322,6 +323,64 @@ describe('local sign-in cache', () => {
     fillAndSubmit();
     expect(await screen.findByRole('heading', { name: 'Portfolio' })).toBeInTheDocument();
     expect(client.getQueryData(['users'])).toBeUndefined();
+  });
+});
+
+describe('sign-in and the recent services', () => {
+  afterEach(() => localStorage.clear());
+
+  it('forgets the recent services of the previous session on a local sign-in', async () => {
+    let signedIn = false;
+    let atSignIn: number[] | undefined;
+    mockFetch(
+      anonymous(undefined, (call) => {
+        if (call.path === '/api/v1/auth/local/login') {
+          signedIn = true;
+          return noContent();
+        }
+        if (call.path === '/api/v1/me' && signedIn) {
+          atSignIn ??= readRecentServices();
+          return json(200, makeUser());
+        }
+        return undefined;
+      }),
+    );
+    recordRecentService(3);
+    recordRecentService(8);
+    renderApp('/login');
+    await screen.findByLabelText('Username');
+    fillAndSubmit();
+    expect(await screen.findByRole('heading', { name: 'Portfolio' })).toBeInTheDocument();
+    // Gone before the next page asks who is signed in.
+    expect(atSignIn).toEqual([]);
+    expect(readRecentServices()).toEqual([]);
+  });
+
+  it('keeps them while the sign-in fails', async () => {
+    mockFetch(
+      anonymous(undefined, (call) =>
+        call.path === '/api/v1/auth/local/login'
+          ? apiError(401, 'invalid_credentials', 'Wrong.')
+          : undefined,
+      ),
+    );
+    recordRecentService(3);
+    renderApp('/login');
+    await screen.findByLabelText('Username');
+    fillAndSubmit();
+    expect(await screen.findByText('Wrong username or password.')).toBeInTheDocument();
+    expect(readRecentServices()).toEqual([3]);
+  });
+
+  it('forgets them when a GitLab sign-in starts', async () => {
+    mockFetch(anonymous());
+    recordRecentService(3);
+    renderApp('/login');
+    const link = await screen.findByRole('link', { name: 'Sign in with GitLab' });
+    // Stay on the page: jsdom cannot follow the link to the server.
+    link.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(readRecentServices()).toEqual([]);
   });
 });
 

@@ -11,6 +11,7 @@ import { useAuthMethods, useMe } from '../api/hooks';
 import { safeReturnTo } from '../auth/returnTo';
 import { AuthShell } from '../components/AuthShell';
 import { Spinner } from '../components/ConfirmDialog';
+import { forgetRecentServices } from '../components/shell/recentServices';
 import { Skeleton } from '../components/states';
 import { relativeTime } from '../format';
 import { buttonClass } from '../ui';
@@ -82,8 +83,10 @@ function LocalForm({ returnTo, primary }: { returnTo: string; primary: boolean }
     setError(null);
     try {
       unwrap(await api.POST('/api/v1/auth/local/login', { body: { username, password } }));
-      // Nothing cached before sign-in may be shown to the new principal.
+      // Nothing cached before sign-in may be shown to the new principal,
+      // nor the services a session that simply expired opened last.
       queryClient.clear();
+      forgetRecentServices();
       void navigate(returnTo, { replace: true });
     } catch (err) {
       setError(localLoginMessage(err));
@@ -163,6 +166,9 @@ export function LoginPage() {
         {methods.data.gitlab ? (
           <a
             href={`/api/v1/auth/gitlab/login?return_to=${encodeURIComponent(returnTo)}`}
+            // The sign-in finishes on the server, so forget the recent
+            // services of an earlier session before leaving for GitLab.
+            onClick={forgetRecentServices}
             className={`${buttonClass('primary', 'lg')} w-full`}
           >
             <GitLabGlyph size={18} />
