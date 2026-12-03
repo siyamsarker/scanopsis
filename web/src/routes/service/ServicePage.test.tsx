@@ -358,6 +358,75 @@ describe('service dashboard', () => {
     );
   });
 
+  it('lists the pipelines instead of a chart while the window holds fewer than 3', async () => {
+    // 90 days (the default) holds two pipelines; 180 days holds three.
+    setup('/services/7', {
+      overrides: (call) => {
+        if (!call.path.startsWith('/api/v1/services/7/trends')) return undefined;
+        const points = call.path.includes('days=180') ? trends.points : trends.points.slice(1);
+        return json(200, { ...trends, points, total: points.length });
+      },
+    });
+    const list = await screen.findByRole('list', { name: 'Pipelines' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    const [newest, older] = items;
+    expect(within(newest).getByRole('link', { name: '#911' })).toHaveAttribute('href', '/scans/11');
+    expect(newest).toHaveTextContent('+4 new');
+    expect(newest).toHaveTextContent('−9 fixed');
+    // The analysis of pipeline 911 gives its gate; 910 has none.
+    expect(newest).toHaveTextContent('Gate failed');
+    expect(within(older).getByRole('link', { name: '#910' })).toHaveAttribute('href', '/scans/10');
+    expect(older).toHaveTextContent('+3 new');
+    expect(older).toHaveTextContent('−3 fixed');
+    expect(older).toHaveTextContent('No gate result');
+    expect(newest.querySelectorAll('[data-severity]')).toHaveLength(1);
+    expect(older.querySelectorAll('[data-severity="critical"]')).toHaveLength(1);
+    expect(screen.queryByRole('img', { name: /^Pipelines on main/ })).not.toBeInTheDocument();
+    expect(screen.getByTestId('strip-totals')).toHaveTextContent(
+      '2 pipelines on main in the last 90 days: 7 new and 12 fixed.',
+    );
+
+    fireEvent.click(screen.getByRole('radio', { name: '180 days' }));
+    expect(
+      await screen.findByRole('img', { name: /^Pipelines on main in the last 180 days/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Pipelines' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the empty state when the window holds no pipelines', async () => {
+    setup('/services/7', {
+      overrides: (call) =>
+        call.path.startsWith('/api/v1/services/7/trends')
+          ? json(200, { ...trends, points: [], total: 0 })
+          : undefined,
+    });
+    expect(
+      await screen.findByText(/No pipeline on main uploaded a scan in the last 90 days/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Pipelines' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show 180 days' })).toBeInTheDocument();
+  });
+
+  it('wraps a long branch name in a pipeline row instead of widening the page', async () => {
+    const long = 'feature/renovate-upgrade-openssl-3-0-15x'; // 40 characters
+    setup('/services/7?branches=all', {
+      overrides: (call) =>
+        call.path.startsWith('/api/v1/services/7/trends')
+          ? json(200, {
+              ...trends,
+              points: [trends.points[1], { ...trends.points[2], ref: long }],
+              total: 2,
+            })
+          : undefined,
+    });
+    const list = await screen.findByRole('list', { name: 'Pipelines' });
+    const ref = within(list).getByText(long);
+    expect(long).toHaveLength(40);
+    expect(ref.className).toMatch(/\bmin-w-0\b/);
+    expect(ref.className).toMatch(/\bbreak-all\b/);
+  });
+
   it('lists the upgrades that clear the most risk, linked to their findings', async () => {
     setup();
     const list = await screen.findByRole('list', { name: 'Packages to upgrade' });

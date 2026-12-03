@@ -235,6 +235,8 @@ export interface XLabel {
   key: string | number;
   x: number;
   text: string;
+  /** Set when the chart keeps room for the label itself. */
+  anchor?: 'start' | 'middle' | 'end';
 }
 
 /** Date labels under the plot. The first and last stay inside the frame. */
@@ -242,7 +244,7 @@ export function AxisX({ labels, y, width }: { labels: XLabel[]; y: number; width
   return (
     <g className="viz-axis" aria-hidden="true">
       {labels.map((l) => {
-        const anchor = l.x < 28 ? 'start' : l.x > width - 28 ? 'end' : 'middle';
+        const anchor = l.anchor ?? (l.x < 28 ? 'start' : l.x > width - 28 ? 'end' : 'middle');
         return (
           <text key={l.key} x={l.x} y={y} textAnchor={anchor}>
             {l.text}

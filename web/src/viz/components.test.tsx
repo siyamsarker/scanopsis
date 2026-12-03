@@ -225,6 +225,28 @@ describe('PipelineStrip', () => {
     expect(screen.getByText('Gate 80%')).toBeInTheDocument();
   });
 
+  it('captions the count axis by zero and centres each date under a visible mark', () => {
+    const quiet: PipelinePoint = {
+      pipelineId: 903,
+      at: '2026-11-20T10:00:00Z',
+      ref: 'main',
+      newBySeverity: {},
+      fixedCount: 0,
+    };
+    const { container } = render(
+      <PipelineStrip points={[...POINTS, quiet]} width={600} timeZone="UTC" animate={false} />,
+    );
+    const axis = [...container.querySelectorAll('.viz-axis-caption')].map((t) => t.textContent);
+    expect(axis).toEqual(['New', 'Fixed']);
+    const dates = [...container.querySelectorAll('.viz-axis text')].filter((t) =>
+      /Nov/.test(t.textContent ?? ''),
+    );
+    expect(dates.length).toBeGreaterThan(0);
+    for (const d of dates) expect(d).toHaveAttribute('text-anchor', 'middle');
+    // A pipeline that changed nothing still shows a mark on the line.
+    expect(container.querySelectorAll('.viz-nil')).toHaveLength(1);
+  });
+
   it('splits into branch lanes on request', () => {
     const { container } = render(<PipelineStrip points={POINTS} />);
     const toggle = screen.getByRole('button', { name: 'Split by branch' });

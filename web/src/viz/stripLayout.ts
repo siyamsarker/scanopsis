@@ -5,13 +5,14 @@ import { max } from 'd3-array';
 import { scaleLinear, type ScaleLinear } from 'd3-scale';
 import {
   countOf,
+  formatCount,
   SEVERITIES,
   totalCount,
   type GateState,
   type Severity,
   type SeverityCounts,
 } from './severity';
-import { findGaps, toTime, type TimeInput } from './time';
+import { findGaps, pickTimeLabels, toTime, type TimeInput } from './time';
 
 /** One pipeline as the strip draws it. */
 export interface PipelinePoint {
@@ -80,6 +81,33 @@ export interface StripLane {
   y: ScaleLinear<number, number>;
 }
 
+/** A count on the y axis: a magnitude on either side of the baseline. */
+export interface AxisTick {
+  value: number;
+  y: number;
+  text: string;
+}
+
+/** The count axis of a single lane: ticks and the New / Fixed captions by zero. */
+export interface StripAxis {
+  ticks: AxisTick[];
+  captions: [AxisCaption, AxisCaption];
+}
+
+export interface AxisCaption {
+  text: 'New' | 'Fixed';
+  x: number;
+  y: number;
+}
+
+/** A date under the plot, centred on the column it names. */
+export interface DateLabel {
+  /** Index of the column. */
+  index: number;
+  x: number;
+  text: string;
+}
+
 export interface StripLayout {
   width: number;
   height: number;
@@ -93,6 +121,9 @@ export interface StripLayout {
   hidden: number;
   coverage: { top: number; bottom: number; y: ScaleLinear<number, number> } | null;
   axisY: number;
+  /** The count axis; null in split lanes, which carry none. */
+  axis: StripAxis | null;
+  dateLabels: DateLabel[];
   gaps: { x: number; ms: number }[];
 }
 
@@ -103,6 +134,7 @@ export interface LayoutOptions {
   split: boolean;
   minStep: number;
   threshold?: number;
+  timeZone?: string;
 }
 
 /** Fitted coverage domain: data and threshold with a little air, in steps of 5. */
@@ -158,15 +190,49 @@ const GATE_ROW = 18;
 const LANE_LABEL = 18;
 const COVERAGE_HEIGHT = 56;
 const AXIS_BAND = 22;
+/** The New / Fixed captions sit this far above and below the zero line. */
+const CAPTION_OFFSET = 13;
+/** A tick closer than this to zero would collide with a caption. */
+const CAPTION_CLEARANCE = 26;
+/** Room beside the outermost columns for half a centred date label. */
+const LABEL_HALF = 28;
+
+/**
+ * The count axis of one lane. Both sides read as magnitudes: new findings
+ * count up from zero, fixed findings count down from it but are labelled as
+ * the positive number they are. "New" and "Fixed" sit right by the zero line
+ * so the two directions explain themselves.
+ */
+export function stripAxis(lane: StripLane, x: number): StripAxis {
+  // Outermost first, so a crowded side keeps its extreme tick.
+  const values = stripTicks(lane.y, 3).sort((a, b) => Math.abs(b) - Math.abs(a));
+  const ticks: AxisTick[] = [{ value: 0, y: lane.baseline, text: '0' }];
+  for (const v of values) {
+    if (v === 0) continue;
+    const y = lane.y(v);
+    if (Math.abs(y - lane.baseline) < CAPTION_CLEARANCE) continue;
+    if (ticks.some((t) => Math.abs(t.y - y) < 14)) continue;
+    ticks.push({ value: v, y, text: formatCount(Math.abs(v), true) });
+  }
+  ticks.sort((a, b) => a.y - b.y);
+  return {
+    ticks,
+    captions: [
+      { text: 'New', x, y: lane.baseline - CAPTION_OFFSET },
+      { text: 'Fixed', x, y: lane.baseline + CAPTION_OFFSET },
+    ],
+  };
+}
 
 export function layoutStrip(all: readonly StripPoint[], opts: LayoutOptions): StripLayout {
   const { width, plotHeight, split, minStep, threshold } = opts;
   const times = all.map((p) => p.time);
   const gapSet = findGaps(times);
   const hasCoverage = !split && all.some((p) => p.coverage != null && Number.isFinite(p.coverage));
-  const left = 40;
-  // The right gutter carries the New / Fixed labels and the coverage axis.
-  const right = 44;
+  // The left gutter carries the counts and the New / Fixed captions; the
+  // right one the coverage axis, or else just room for a centred date.
+  const left = 44;
+  const right = hasCoverage ? 44 : LABEL_HALF;
   const plotW = Math.max(40, width - left - right);
 
   // Fit as many of the latest pipelines as the width allows; gaps take one unit.
@@ -189,8 +255,10 @@ export function layoutStrip(all: readonly StripPoint[], opts: LayoutOptions): St
 
   const maxNew = niceCeil(Math.max(1, max(visible, (p) => p.newTotal) ?? 0));
   const maxFixed = max(visible, (p) => p.fixed) ?? 0;
-  // Fixed hangs below on the same scale; it keeps a little room even when empty.
+  // Fixed hangs below on the same scale; each side keeps a little room even
+  // when the other dwarfs it, so its caption and bars stay readable.
   const below = Math.max(maxFixed > 0 ? niceCeil(maxFixed) : 0, maxNew * 0.2);
+  const above = Math.max(maxNew, below * 0.2);
 
   const lanes: StripLane[] = [];
   let cursor = 0;
@@ -201,7 +269,7 @@ export function layoutStrip(all: readonly StripPoint[], opts: LayoutOptions): St
     const gateY = top + (split ? LANE_LABEL : 0) + 8;
     const plotTop = top + (split ? LANE_LABEL : 0) + GATE_ROW;
     const plotBottom = plotTop + laneHeight;
-    const y = scaleLinear().domain([-below, maxNew]).range([plotBottom, plotTop]);
+    const y = scaleLinear().domain([-below, above]).range([plotBottom, plotTop]);
     lanes.push({ ref, top, labelY, gateY, plotTop, plotBottom, baseline: y(0), y });
     cursor = plotBottom + (split ? 14 : 0);
   }
@@ -236,6 +304,13 @@ export function layoutStrip(all: readonly StripPoint[], opts: LayoutOptions): St
     return { point, index, cx, lane: laneIndex.get(split ? point.ref : null) ?? 0, afterGap };
   });
 
+  const dateLabels: DateLabel[] = pickTimeLabels(
+    columns.map((c) => c.cx),
+    columns.map((c) => c.point.time),
+    72,
+    opts.timeZone,
+  ).map((l) => ({ index: l.index, x: columns[l.index].cx, text: l.text }));
+
   return {
     width,
     height: axisY + AXIS_BAND - 10,
@@ -248,6 +323,8 @@ export function layoutStrip(all: readonly StripPoint[], opts: LayoutOptions): St
     hidden: first,
     coverage,
     axisY,
+    axis: split ? null : stripAxis(lanes[0], left - 8),
+    dateLabels,
     gaps,
   };
 }

@@ -149,6 +149,73 @@ describe('strip layout', () => {
     expect(stripTicks(scaleLinear().domain([0, 2]).range([100, 0]), 4)).toEqual([0, 1, 2]);
   });
 
+  it('labels the axis with magnitudes: new above the zero line, fixed below it', () => {
+    const few = normalizePoints([
+      {
+        pipelineId: 1,
+        at: '2026-11-17T10:00Z',
+        ref: 'main',
+        newBySeverity: { high: 1 },
+        fixedCount: 0,
+      },
+      { pipelineId: 2, at: '2026-11-18T10:00Z', ref: 'main', newBySeverity: {}, fixedCount: 2 },
+      { pipelineId: 3, at: '2026-11-19T10:00Z', ref: 'main', newBySeverity: {}, fixedCount: 1 },
+    ]);
+    const layout = layoutStrip(few, {
+      width: 720,
+      plotHeight: 168,
+      split: false,
+      minStep: 3,
+      timeZone: 'UTC',
+    });
+    const { baseline } = layout.lanes[0];
+    const axis = layout.axis;
+    if (!axis) throw new Error('a single lane has a count axis');
+    const above = axis.ticks.filter((t) => t.y < baseline).map((t) => t.text);
+    const below = axis.ticks.filter((t) => t.y > baseline).map((t) => t.text);
+    expect(above).toContain('1');
+    expect(below).toContain('2');
+    expect(axis.ticks.find((t) => t.y === baseline)?.text).toBe('0');
+    // Magnitudes, never a minus sign.
+    expect(axis.ticks.every((t) => /^\d/.test(t.text))).toBe(true);
+    // The captions sit by the axis, either side of zero, clear of every tick.
+    const [up, down] = axis.captions;
+    expect(up).toMatchObject({ text: 'New' });
+    expect(down).toMatchObject({ text: 'Fixed' });
+    expect(up.y).toBeLessThan(baseline);
+    expect(down.y).toBeGreaterThan(baseline);
+    for (const c of axis.captions) {
+      expect(c.x).toBeLessThan(layout.left);
+      expect(axis.ticks.every((t) => Math.abs(t.y - c.y) >= 12)).toBe(true);
+    }
+    // In split lanes the lanes carry no count axis.
+    expect(layoutStrip(few, { width: 720, plotHeight: 168, split: true, minStep: 3 }).axis).toBe(
+      null,
+    );
+  });
+
+  it('centres each date label under its own bar', () => {
+    for (const width of [390, 720, 1440]) {
+      const layout = layoutStrip(points, {
+        width,
+        plotHeight: 160,
+        split: false,
+        minStep: 3,
+        timeZone: 'UTC',
+      });
+      expect(layout.dateLabels.length).toBeGreaterThan(0);
+      for (const label of layout.dateLabels) {
+        const column = layout.columns[label.index];
+        expect(label.x).toBeGreaterThanOrEqual(column.cx - layout.barWidth / 2);
+        expect(label.x).toBeLessThanOrEqual(column.cx + layout.barWidth / 2);
+      }
+      // A centred label fits inside the chart, so it never shifts off its bar.
+      const lastX = layout.dateLabels.at(-1)?.x ?? 0;
+      expect(layout.width - lastX).toBeGreaterThanOrEqual(24);
+      expect(layout.dateLabels[0].x).toBeGreaterThanOrEqual(24);
+    }
+  });
+
   it('stacks critical at the baseline with gaps and a flagged top segment', () => {
     const y = scaleLinear().domain([0, 100]).range([200, 0]);
     const segs = stackSegments({ critical: 10, high: 20, low: 0, unknown: 0.2 }, y);

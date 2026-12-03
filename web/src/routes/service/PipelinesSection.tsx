@@ -10,10 +10,14 @@ import { countOf, formatInt } from '../../format';
 import { PipelineStrip } from '../../viz';
 import { coverageSource, pipelineKey, pipelinePoints } from './model';
 import { SectionError } from './parts';
+import { PipelineList } from './PipelineList';
 
 export const DAY_OPTIONS = ['30', '90', '180'] as const;
 export type Days = (typeof DAY_OPTIONS)[number];
 export type Lanes = 'ref' | 'all';
+
+/** Fewer pipelines than this read better as a list than as a chart. */
+export const CHART_MIN_PIPELINES = 3;
 
 const GITLAB_CI_GUIDE =
   'https://github.com/siyamsarker/scanopsis/blob/main/docs/integrations/gitlab-ci.md';
@@ -21,7 +25,8 @@ const GITLAB_CI_GUIDE =
 /**
  * The spine of the service page: one column per pipeline, what it added
  * above the line and what it fixed below, its quality gate and coverage.
- * Choosing a column opens the scan behind it.
+ * Choosing a column opens the scan behind it. While the window the controls
+ * choose holds only one or two pipelines, they are listed instead.
  */
 export function PipelinesSection({
   serviceId,
@@ -56,6 +61,7 @@ export function PipelinesSection({
   );
   const where = lanes === 'all' ? 'on every branch' : shownRef ? `on ${shownRef}` : '';
   const truncated = trends.data?.truncated === true;
+  const asList = strip.points.length > 0 && strip.points.length < CHART_MIN_PIPELINES;
 
   return (
     <section aria-labelledby="pipelines-title" className="mb-12">
@@ -65,8 +71,9 @@ export function PipelinesSection({
             Pipelines
           </h2>
           <p className="mt-0.5 max-w-prose text-body-s text-text-muted">
-            What each pipeline changed: new findings above the line by severity, fixed findings
-            below it. Choose a pipeline to open its scan.
+            {asList
+              ? 'What each pipeline changed: new findings by severity and fixed findings. Choose a pipeline to open its scan.'
+              : 'What each pipeline changed: new findings above the line by severity, fixed findings below it. Choose a pipeline to open its scan.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -101,43 +108,51 @@ export function PipelinesSection({
         />
       ) : (
         <>
-          <PipelineStrip
-            key={lanes}
-            points={strip.points}
-            gateCoverageThreshold={coverage.threshold}
-            coverageLabel={coverage.label}
-            lanes
-            defaultSplit={lanes === 'all'}
-            animate={animate}
-            label={`Pipelines ${where} in the last ${days} days`}
-            onSelect={(p) => {
-              const scan = strip.scanOf.get(pipelineKey(p.ref, p.pipelineId));
-              if (scan !== undefined) void navigate(`/scans/${scan}`);
-            }}
-            emptyMessage={
-              <>
-                No pipeline {where} uploaded a scan in the last {days} days.{' '}
-                {days !== '180' ? (
-                  <button
-                    type="button"
-                    className="font-medium text-text underline underline-offset-2"
-                    onClick={() => onDaysChange('180')}
-                  >
-                    Show 180 days
-                  </button>
-                ) : (
-                  <a
-                    href={GITLAB_CI_GUIDE}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-text underline underline-offset-2"
-                  >
-                    Read the GitLab CI guide
-                  </a>
-                )}
-              </>
-            }
-          />
+          {asList ? (
+            <PipelineList
+              points={strip.points}
+              gitRef={lanes === 'all' ? '' : (shownRef ?? '')}
+              scanOf={strip.scanOf}
+            />
+          ) : (
+            <PipelineStrip
+              key={lanes}
+              points={strip.points}
+              gateCoverageThreshold={coverage.threshold}
+              coverageLabel={coverage.label}
+              lanes
+              defaultSplit={lanes === 'all'}
+              animate={animate}
+              label={`Pipelines ${where} in the last ${days} days`}
+              onSelect={(p) => {
+                const scan = strip.scanOf.get(pipelineKey(p.ref, p.pipelineId));
+                if (scan !== undefined) void navigate(`/scans/${scan}`);
+              }}
+              emptyMessage={
+                <>
+                  No pipeline {where} uploaded a scan in the last {days} days.{' '}
+                  {days !== '180' ? (
+                    <button
+                      type="button"
+                      className="font-medium text-text underline underline-offset-2"
+                      onClick={() => onDaysChange('180')}
+                    >
+                      Show 180 days
+                    </button>
+                  ) : (
+                    <a
+                      href={GITLAB_CI_GUIDE}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-text underline underline-offset-2"
+                    >
+                      Read the GitLab CI guide
+                    </a>
+                  )}
+                </>
+              }
+            />
+          )}
           {strip.totals.pipelines > 0 ? (
             <p className="mt-3 text-body-s text-text-muted tabular-nums" data-testid="strip-totals">
               {countOf(strip.totals.pipelines, 'pipeline')} {where} in the last {days} days:{' '}

@@ -18,7 +18,6 @@ import {
   SrTable,
   TipRow,
   type LegendItem,
-  type Tick,
 } from './frame';
 import { px, roundedBottom, roundedTop } from './geometry';
 import { useReducedMotion, useWidth } from './hooks';
@@ -35,12 +34,10 @@ import {
   layoutStrip,
   normalizePoints,
   stackSegments,
-  stripTicks,
   type PipelinePoint,
-  type StripLayout,
   type StripPoint,
 } from './stripLayout';
-import { formatDateTime, formatDay, formatGap, pickTimeLabels } from './time';
+import { formatDateTime, formatDay, formatGap } from './time';
 import './viz.css';
 
 export type { PipelinePoint } from './stripLayout';
@@ -156,20 +153,6 @@ function DetailCard({
   );
 }
 
-function yTicks(layout: StripLayout): Tick[] {
-  const lane = layout.lanes[0];
-  // Outermost first, so a crowded side keeps its extreme tick.
-  const ticks = stripTicks(lane.y, 3).sort((a, b) => Math.abs(b) - Math.abs(a));
-  const kept: Tick[] = [{ value: 0, y: lane.y(0), text: '0' }];
-  for (const v of ticks) {
-    if (v === 0) continue;
-    const y = lane.y(v);
-    if (kept.some((t) => Math.abs(t.y - y) < 14)) continue;
-    kept.push({ value: v, y, text: formatCount(Math.abs(v), true) });
-  }
-  return kept;
-}
-
 /**
  * The pipeline strip: one column per pipeline on a time axis. New findings
  * stack above the baseline by severity, fixed findings hang below it, gate
@@ -211,8 +194,9 @@ export function PipelineStrip({
         split: isSplit,
         minStep,
         threshold: gateCoverageThreshold,
+        timeZone,
       }),
-    [all, width, height, isSplit, minStep, gateCoverageThreshold],
+    [all, width, height, isSplit, minStep, gateCoverageThreshold, timeZone],
   );
 
   if (all.length === 0) {
@@ -233,14 +217,15 @@ export function PipelineStrip({
     `${formatDay(last.time, timeZone)}, ${plural(sumNew, 'new finding')}, ${formatCount(sumFixed)} fixed` +
     `${last.gate ? `, latest ${gateWord(last)}` : ''}.`;
 
-  const labels = pickTimeLabels(
-    columns.map((c) => c.cx),
-    columns.map((c) => c.point.time),
-    72,
-    timeZone,
-  ).map((l) => ({ key: l.index, x: columns[l.index].cx, text: l.text }));
-
-  const ticks = isSplit ? [] : yTicks(layout);
+  // The layout leaves room beside the outermost columns, so every date
+  // stays centred on its own column.
+  const labels = layout.dateLabels.map((l) => ({
+    key: l.index,
+    x: l.x,
+    text: l.text,
+    anchor: 'middle' as const,
+  }));
+  const axis = layout.axis;
   const draw = animate && !reduced;
   const half = barWidth / 2;
   const radius = Math.min(4, barWidth / 3);
@@ -338,28 +323,28 @@ export function PipelineStrip({
               rx={Math.min(4, step / 4)}
             />
           )}
-          {!isSplit && (
+          {axis && (
             <>
               <Gridlines
-                ticks={ticks.filter((t) => t.value !== 0)}
+                ticks={axis.ticks.filter((t) => t.value !== 0)}
                 x1={layout.left}
                 x2={layout.width - layout.right}
               />
-              <AxisY ticks={ticks} x={layout.left - 8} side="left" />
-              <text
-                className="viz-direct"
-                x={layout.width - layout.right + 8}
-                y={px(laneList[0].baseline - 6)}
-              >
-                New
-              </text>
-              <text
-                className="viz-direct"
-                x={layout.width - layout.right + 8}
-                y={px(laneList[0].baseline + 15)}
-              >
-                Fixed
-              </text>
+              <AxisY ticks={axis.ticks} x={layout.left - 8} side="left" />
+              <g aria-hidden="true">
+                {axis.captions.map((c) => (
+                  <text
+                    key={c.text}
+                    className="viz-axis-caption"
+                    x={c.x}
+                    y={px(c.y)}
+                    dy="0.32em"
+                    textAnchor="end"
+                  >
+                    {c.text}
+                  </text>
+                ))}
+              </g>
             </>
           )}
           {laneList.map((lane) => (
@@ -402,6 +387,17 @@ export function PipelineStrip({
                 c.point.fixed > 0 ? Math.max(1, lane.y(-c.point.fixed) - lane.baseline) : 0;
               return (
                 <g key={rects[i].key}>
+                  {segs.length === 0 && fixedH === 0 && (
+                    // Nothing new and nothing fixed: a stub on the line, so the
+                    // pipeline (and the date under it) still has a mark.
+                    <rect
+                      className="viz-nil"
+                      x={x}
+                      y={px(lane.baseline - 1.5)}
+                      width={px(barWidth)}
+                      height={3}
+                    />
+                  )}
                   <g className="viz-up">
                     {segs.map((s) =>
                       s.top ? (
