@@ -21,7 +21,6 @@ export async function signOut(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/login$/);
 }
 
-/** The select (a combobox) named by its label. */
 /** Shows one section of the Settings page; only one is on screen at a time. */
 export async function openSettingsSection(page: Page, name: string): Promise<void> {
   const link = page
@@ -31,6 +30,7 @@ export async function openSettingsSection(page: Page, name: string): Promise<voi
   await expect(link).toHaveAttribute('aria-current', 'true');
 }
 
+/** The select (a combobox) named by its label. */
 export function select(page: Page, label: string): Locator {
   return page.getByRole('combobox', { name: label, exact: true });
 }

@@ -192,11 +192,12 @@ export function registerDashboardFlows(session: Session): void {
     expect(second.service_created).toBe(false);
     expect(second.service_id).toBe(first.service_id);
 
-    await expectUploaded(
+    const third = await expectUploaded(
       await upload(request, secretFs, jobs.secrets, 'secret-fs'),
       secretFs,
       { counts: countBySeverity([]), fixable: 0, secrets: 2, suppressed: 0 },
     );
+    scanIds[secretFs.name] = third.scan_id;
 
     const other = await expectUploaded(
       await upload(request, imageFull, jobs.billing),
@@ -304,10 +305,11 @@ export function registerDashboardFlows(session: Session): void {
       `${current.counts.critical} critical; ${fixedKeys.length} fixed and ${newKeys.length} new since pipeline #${previousJob.pipelineId}.`,
     );
 
-    // The pipelines: one column per image pipeline. The older report is the
-    // artifact's first scan, so only the later one counts new and fixed.
-    const strip = m.getByRole('group', { name: 'Pipelines on main in the last 90 days: pipelines' });
-    await expect(strip.getByRole('button')).toHaveCount(2);
+    // The pipelines: with fewer than 3 they are listed, one row per image
+    // pipeline. The older report is the artifact's first scan, so only the
+    // later one counts new and fixed.
+    const pipelines = m.getByRole('list', { name: 'Pipelines' });
+    await expect(pipelines.getByRole('listitem')).toHaveCount(2);
     await expect(page.getByTestId('strip-totals')).toHaveText(
       `2 pipelines on main in the last 90 days: ${newKeys.length} new and ${fixedKeys.length} fixed. The first scan of an artifact is its starting point and does not count as new.`,
     );
@@ -355,7 +357,7 @@ export function registerDashboardFlows(session: Session): void {
     await expect(m).toContainText('No SonarQube project linked');
 
     // Choosing a pipeline opens its scan.
-    await strip.getByRole('button', { name: new RegExp(`^Pipeline #${currentJob.pipelineId},`) }).click();
+    await pipelines.getByRole('link', { name: `#${currentJob.pipelineId}`, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/scans/${scanIds[current.name]}$`));
   });
 
@@ -795,5 +797,21 @@ export function registerDashboardFlows(session: Session): void {
     await scope.getByRole('radio', { name: 'Dashboard branches and protected refs' }).click();
     await expect(page).toHaveURL(/\/search\?id=CVE-2099-0001$/);
   });
-}
 
+  test('27. a scan page lists the secrets that scan found', async () => {
+    const page = root();
+    await page.goto(`/scans/${scanIds[secretFs.name]}`);
+    const secrets = main(page).getByRole('table', { name: 'Secrets in this scan' });
+    await expect(main(page).getByRole('heading', { name: 'Secrets in this scan' })).toBeVisible();
+    await expect(secrets.getByRole('row')).toHaveCount(secretFs.secretRules.length + 1);
+    for (const rule of secretFs.secretRules) await expect(secrets).toContainText(rule);
+    await expect(secrets).toContainText('config.env');
+  });
+
+  test('28. settings sections open by their address', async () => {
+    const page = root();
+    await page.goto('/settings#sessions');
+    await expect(page.getByRole('heading', { name: 'Sessions', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'GitLab', exact: true })).toBeHidden();
+  });
+}
