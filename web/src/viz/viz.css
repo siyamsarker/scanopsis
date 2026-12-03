@@ -103,6 +103,9 @@
 .viz-tone-risk {
   --viz-series: var(--sev-critical);
 }
+.viz-tone-fail {
+  --viz-series: var(--fail);
+}
 .viz-tone-ok {
   --viz-series: var(--ok, var(--pass));
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 Siyam Sarker
 // SPDX-License-Identifier: Apache-2.0
 
+import type { ReactNode } from 'react';
 import type { PortfolioHistory, PortfolioItem, ServiceHistory } from '../../api/portfolio';
 import { SEVERITY_ORDER, totalOf } from '../../components/severityModel';
 import {
@@ -270,13 +271,34 @@ export interface PortfolioRisk {
   series: number[];
   /** Change against a week ago; undefined until the history is loaded. */
   weekDelta?: number;
+  /** Date of the oldest point of the history; undefined until it is loaded. */
+  since?: string;
+}
+
+export type RiskTrendState = 'tracking' | 'flat' | 'line';
+
+/**
+ * What the risk trend can honestly show: 'tracking' while less than a week
+ * of history exists, 'flat' when a line would say nothing, 'line' otherwise.
+ */
+export function riskTrendState(
+  series: number[],
+  since: string | undefined,
+  now: Date,
+): RiskTrendState {
+  if (since) {
+    const from = new Date(since).getTime();
+    if (!Number.isNaN(from) && now.getTime() - from < 7 * 86_400_000) return 'tracking';
+  }
+  if (series.length < 2 || series.every((v) => v === series[0])) return 'flat';
+  return 'line';
 }
 
 export function portfolioRisk(items: PortfolioItem[], history?: PortfolioHistory): PortfolioRisk {
   const now = items.reduce((sum, item) => sum + riskPoints(item.counts), 0);
   if (!history || history.days.length === 0) return { now, series: [] };
   const past = history.days.map((d) => riskPoints(d.counts));
-  return { now, series: [...past, now], weekDelta: now - past[0] };
+  return { now, series: [...past, now], weekDelta: now - past[0], since: history.days[0].at };
 }
 
 export interface Mover {
@@ -293,4 +315,29 @@ export function biggestMover(items: PortfolioItem[], index: HistoryIndex): Mover
     if (!best || Math.abs(change.delta) > Math.abs(best.change.delta)) best = { item, change };
   }
   return best;
+}
+
+export interface Signal {
+  filter: FilterKey;
+  count: number;
+  mark: ReactNode;
+  /** What the count means, after the number. */
+  text: string;
+  /** Short name, for the one line that says nothing needs attention. */
+  short: string;
+  /** Left out of the "all clear" line: there is nothing to judge yet. */
+  unjudged?: boolean;
+}
+
+const SIGNAL_ORDER: FilterKey[] = ['critical', 'gate-failed', 'stale', 'fixable'];
+
+/** Signals with something to show first, most urgent first; the rest are calm. */
+export function rankSignals(signals: Signal[]): { active: Signal[]; calm: Signal[] } {
+  const ordered = [...signals].sort(
+    (a, b) => SIGNAL_ORDER.indexOf(a.filter) - SIGNAL_ORDER.indexOf(b.filter),
+  );
+  return {
+    active: ordered.filter((s) => s.count > 0),
+    calm: ordered.filter((s) => s.count === 0),
+  };
 }

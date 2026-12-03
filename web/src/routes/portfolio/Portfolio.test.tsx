@@ -19,7 +19,9 @@ import {
   readParams,
   rememberedView,
   rememberView,
+  rankSignals,
   riskChange,
+  riskTrendState,
   sparkPoints,
   visibleItems,
   writeParams,
@@ -89,6 +91,7 @@ const portfolio: Portfolio = {
   generated_at: daysAgo(0),
 };
 
+let historyBody: PortfolioHistory | undefined;
 const zero = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
 const history: PortfolioHistory = {
   services: [
@@ -130,7 +133,7 @@ function renderPage(
 ) {
   const mock = mockFetch((call) => {
     if (call.path === '/api/v1/portfolio') return body instanceof Response ? body : json(200, body);
-    if (call.path === '/api/v1/portfolio/history') return json(200, history);
+    if (call.path === '/api/v1/portfolio/history') return json(200, historyBody ?? history);
     return extra(call.path);
   });
   render(
@@ -152,7 +155,42 @@ const names = () =>
 const card = (name: string) => within(screen.getByRole('link', { name }).closest('li')!);
 
 beforeEach(() => {
+  historyBody = undefined;
   window.localStorage.clear();
+});
+
+describe('risk trend and signal ranking', () => {
+  const now = new Date('2026-12-02');
+  it('chooses what the trend can honestly show', () => {
+    expect(riskTrendState([5, 5, 5], '2026-11-01', now)).toBe('flat');
+    expect(riskTrendState([5], '2026-11-01', now)).toBe('flat');
+    expect(riskTrendState([5, 9], '2026-11-30', now)).toBe('tracking');
+    expect(riskTrendState([5, 5], '2026-11-30', now)).toBe('tracking');
+    expect(riskTrendState([5, 9], '2026-11-01', now)).toBe('line');
+  });
+
+  it('exposes the oldest history date', () => {
+    expect(portfolioRisk(portfolio.items, history).since).toBe(history.days[0].at);
+    expect(portfolioRisk(portfolio.items).since).toBeUndefined();
+  });
+
+  it('ranks active signals critical, gate, stale, fixable and keeps calm ones', () => {
+    const sig = (filter: 'critical' | 'gate-failed' | 'stale' | 'fixable', count: number) => ({
+      filter,
+      count,
+      mark: null,
+      text: filter,
+      short: filter,
+    });
+    const { active, calm } = rankSignals([
+      sig('gate-failed', 1),
+      sig('fixable', 0),
+      sig('stale', 2),
+      sig('critical', 3),
+    ]);
+    expect(active.map((x) => x.filter)).toEqual(['critical', 'gate-failed', 'stale']);
+    expect(calm.map((x) => x.filter)).toEqual(['fixable']);
+  });
 });
 
 describe('portfolio model', () => {
@@ -242,6 +280,109 @@ describe('portfolio model', () => {
     const mover = biggestMover(portfolio.items, indexHistory(history));
     expect(mover?.item.service.name).toBe('alpha');
     expect(mover?.change.delta).toBe(10);
+  });
+});
+
+function weekOf(counts: Partial<PortfolioHistory['days'][number]['counts']>): PortfolioHistory {
+  return {
+    ...history,
+    days: Array.from({ length: 7 }, (_, i) => ({
+      at: daysAgo(7 - i),
+      counts: { ...zero, ...counts },
+    })),
+  };
+}
+
+describe('risk states and attention list', () => {
+  it('says a flat week plainly and draws no line', async () => {
+    historyBody = weekOf({ critical: 10, medium: 2 });
+    renderPage();
+    const summary = within(await screen.findByRole('region', { name: 'Summary' }));
+    expect(await summary.findByText('No change in 7 days')).toBeInTheDocument();
+    expect(summary.queryByText('0 in 7 days')).toBeNull();
+    expect(
+      summary.queryByRole('img', { name: /Portfolio risk, each day of the last week/ }),
+    ).toBeNull();
+  });
+
+  it('draws a rising week in the fail tone', async () => {
+    historyBody = weekOf({ critical: 1 });
+    renderPage();
+    const up = await screen.findByRole('img', {
+      name: /Portfolio risk, each day of the last week/,
+    });
+    expect(up).toHaveClass('viz-tone-fail');
+  });
+
+  it('draws a falling week in the ok tone', async () => {
+    historyBody = weekOf({ critical: 20 });
+    renderPage();
+    const down = await screen.findByRole('img', {
+      name: /Portfolio risk, each day of the last week/,
+    });
+    expect(down).toHaveClass('viz-tone-ok');
+  });
+
+  it('reads a zero week change as no change when a line is drawn', async () => {
+    historyBody = {
+      ...history,
+      days: Array.from({ length: 7 }, (_, i) => ({
+        at: daysAgo(7 - i),
+        counts: { ...zero, critical: i === 0 ? 10 : 20, medium: i === 0 ? 2 : 0 },
+      })).map((d, i) => (i === 3 ? { ...d, counts: { ...zero, critical: 4 } } : d)),
+    };
+    renderPage();
+    const summary = within(await screen.findByRole('region', { name: 'Summary' }));
+    expect(await summary.findByRole('img', { name: /Portfolio risk/ })).toBeInTheDocument();
+    expect(summary.getByText('No change in 7 days')).toBeInTheDocument();
+    expect(summary.queryByText('0 in 7 days')).toBeNull();
+  });
+
+  it('says tracking since a date while less than a week of history exists', async () => {
+    historyBody = {
+      ...history,
+      days: [{ at: daysAgo(2), counts: { ...zero, critical: 1 } }],
+    };
+    renderPage();
+    const summary = within(await screen.findByRole('region', { name: 'Summary' }));
+    expect(await summary.findByText('Tracking since 17 Nov')).toBeInTheDocument();
+    expect(summary.queryByRole('img', { name: /Portfolio risk/ })).toBeNull();
+  });
+
+  it('lists what needs attention by urgency and summarises the rest in one line', async () => {
+    const data: Portfolio = {
+      ...portfolio,
+      items: [item(1, 'one', {}, { critical: 2 }), item(2, 'two', { last_scan_at: daysAgo(10) })],
+    };
+    renderPage('/', data);
+    const summary = within(await screen.findByRole('region', { name: 'Summary' }));
+    const list = within(summary.getByRole('list'));
+    const rows = list.getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('critical findings');
+    expect(rows[1]).toHaveTextContent('no scan in');
+    expect(summary.getByText(/All clear: quality gate/)).toBeInTheDocument();
+    expect(summary.queryByText('No SonarQube analysis yet')).toBeNull();
+    const button = summary.getByRole('button', {
+      name: 'Show these services: service has critical findings',
+    });
+    fireEvent.click(button);
+    expect(screen.getByTestId('location')).toHaveTextContent('/?filter=critical');
+  });
+
+  it('puts the missing-analysis note after the list, not in it', async () => {
+    const data: Portfolio = {
+      ...portfolio,
+      items: [
+        item(1, 'one', { last_analysis_at: null, quality_gate_status: null }, { critical: 1 }),
+      ],
+    };
+    renderPage('/', data);
+    const summary = within(await screen.findByRole('region', { name: 'Summary' }));
+    const note = summary.getByText('No SonarQube analysis yet');
+    expect(note.closest('[role="note"]')).not.toBeNull();
+    expect(note.closest('li')).toBeNull();
+    expect(summary.queryByText(/quality gate/)).toBeNull();
   });
 });
 

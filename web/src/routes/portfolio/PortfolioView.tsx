@@ -117,6 +117,7 @@ export function PortfolioView({
             items={data.items}
             history={history.data}
             index={index}
+            now={clock}
             counts={counts}
             filter={params.filter}
             onFilter={(filter) => update({ filter })}

@@ -9,7 +9,7 @@ import { useReducedMotion } from './hooks';
 import { formatCount } from './severity';
 import './viz.css';
 
-export type SparkTone = 'neutral' | 'brand' | 'risk' | 'ok';
+export type SparkTone = 'neutral' | 'brand' | 'risk' | 'fail' | 'ok';
 
 export interface SparklineProps {
   /** Oldest first. null leaves a gap in the line. */
