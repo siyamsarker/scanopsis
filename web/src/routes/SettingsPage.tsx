@@ -30,6 +30,11 @@ import { groupOf, settingGroups, settingLabel, type SettingGroup } from './admin
 
 type Draft = string | boolean;
 
+/** "smooth" unless the person asked for reduced motion. */
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
 /** The backup schedule has its own form on the Backups page. */
 const isBackupSetting = (key: string) => key.startsWith('backup.');
 
@@ -299,6 +304,15 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
     .filter(Boolean)
     .join(' ');
 
+  // After a reset the reset button is gone; focus moves to the row's Undo.
+  const undo = useRef<HTMLButtonElement>(null);
+  const focusUndo = useRef(false);
+  useEffect(() => {
+    if (!focusUndo.current) return;
+    focusUndo.current = false;
+    undo.current?.focus();
+  });
+
   function change(next: Draft) {
     if (setting.secret) onDraft(setting.key, next === '' ? undefined : next);
     else onDraft(setting.key, next === original ? undefined : next);
@@ -308,7 +322,7 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
   return (
     <div
       data-setting={setting.key}
-      className={`relative grid gap-x-8 gap-y-3 py-5 pr-12 pl-5 sm:pr-14 sm:pl-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] ${
+      className={`relative grid gap-x-8 gap-y-3 py-5 pr-12 pl-5 sm:pr-14 sm:pl-6 pointer-coarse:pr-16 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] ${
         changed ? 'bg-[color-mix(in_srgb,var(--brand)_5%,transparent)]' : ''
       }`}
     >
@@ -324,14 +338,17 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
           <Tooltip content={resetLabel}>
             <button
               type="button"
-              aria-label={resetLabel}
-              className={`${iconButtonClass('ghost', 'sm')} !size-7 text-text-faint hover:text-text`}
+              className={`${iconButtonClass('ghost', 'sm')} !size-7 text-text-faint hover:text-text pointer-coarse:!size-11`}
               onClick={() => {
+                focusUndo.current = true;
                 onDraft(setting.key, undefined);
                 onReset(setting.key, true);
               }}
             >
               <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span className="sr-only">
+                {resetLabel} for {settingLabel(setting.key)}
+              </span>
             </button>
           </Tooltip>
         </div>
@@ -415,6 +432,7 @@ function SettingRow({ setting, draft, willReset, error, gitlabReady, onDraft, on
         {error ? <Problem id={errorId}>{error}</Problem> : null}
         {changed ? (
           <button
+            ref={undo}
             type="button"
             className={buttonClass('ghost', 'sm')}
             onClick={() => {
@@ -463,6 +481,18 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
   const gitlabReady = useMemo(() => gitlabConfigured(settings), [settings]);
   const [current, showSection] = useShownSection(ids);
   const focusKey = useRef<string | null>(null);
+  // Set when a section is chosen from the list, never on load.
+  const scrollToSection = useRef(false);
+
+  // A section chosen further down the page shows its heading, which a long
+  // section before it could otherwise have left above the viewport.
+  useEffect(() => {
+    if (!scrollToSection.current) return;
+    scrollToSection.current = false;
+    document
+      .getElementById(`heading-${current}`)
+      ?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() });
+  }, [current]);
 
   const dirtyKeys = new Set([...Object.keys(drafts), ...resets]);
   const dirty = dirtyKeys.size;
@@ -527,7 +557,7 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
     if (!key || groupOf(key) !== current) return;
     focusKey.current = null;
     const row = form.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(key)}"]`);
-    row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row?.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
     row
       ?.querySelector<HTMLElement>('input, textarea, button[role="switch"]')
       ?.focus({ preventScroll: true });
@@ -569,7 +599,7 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
   return (
     <div className="grid gap-8 lg:grid-cols-[12rem_minmax(0,1fr)]">
       <nav aria-label="Settings sections" className="min-w-0 lg:sticky lg:top-8 lg:self-start">
-        <ul className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] lg:flex-col lg:overflow-visible">
+        <ul className="-mx-1 flex flex-wrap gap-1 px-1 pb-1 lg:flex-col lg:flex-nowrap">
           {groups.map((g) => {
             const pending = dirtyIn(g.id);
             const errors = errorsIn(g.id);
@@ -581,6 +611,7 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
                   aria-current={active ? 'true' : undefined}
                   onClick={(event) => {
                     event.preventDefault();
+                    if (g.id !== current) scrollToSection.current = true;
                     showSection(g.id);
                   }}
                   className={`relative flex min-h-9 items-center justify-between gap-3 rounded-inner px-3 text-body-s whitespace-nowrap transition-colors duration-micro pointer-coarse:min-h-11 ${
@@ -621,7 +652,10 @@ function SettingsForm({ settings }: { settings: Setting[] }) {
             aria-labelledby={`heading-${g.id}`}
             hidden={g.id !== current}
           >
-            <h2 id={`heading-${g.id}`} className="text-h3 font-semibold tracking-tight text-text">
+            <h2
+              id={`heading-${g.id}`}
+              className="scroll-mt-20 text-h3 font-semibold tracking-tight text-text md:scroll-mt-6"
+            >
               {g.title}
             </h2>
             <p className="mt-0.5 mb-4 text-body-s text-text-muted">{g.lead}</p>

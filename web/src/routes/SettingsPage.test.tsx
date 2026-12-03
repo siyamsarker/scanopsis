@@ -162,6 +162,49 @@ describe('settings page', () => {
       expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
     });
 
+    it('scrolls the chosen section heading into view, and not on load', async () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+      try {
+        mockFetch(settingsApi());
+        renderApp('/settings');
+        await screen.findByLabelText('GitLab URL');
+        expect(scroll).not.toHaveBeenCalled();
+        await openSection('Sessions');
+        expect(scroll).toHaveBeenCalledTimes(1);
+        expect(scroll.mock.contexts[0]).toBe(heading('Sessions'));
+        expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+      } finally {
+        scroll.mockRestore();
+      }
+    });
+
+    it('scrolls without animation when reduced motion is asked for', async () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      try {
+        mockFetch(settingsApi());
+        renderApp('/settings');
+        await openSection('Sessions');
+        expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' });
+      } finally {
+        scroll.mockRestore();
+      }
+    });
+
+    it('wraps the section list on narrow screens so every section shows', async () => {
+      mockFetch(settingsApi());
+      renderApp('/settings');
+      const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
+      const list = within(nav).getByRole('list');
+      expect(list).toHaveClass('flex', 'flex-wrap', 'lg:flex-col', 'lg:flex-nowrap');
+      expect(list).not.toHaveClass('overflow-x-auto');
+    });
+
     it('keeps an edit and the count while another section is shown', async () => {
       mockFetch(settingsApi());
       renderApp('/settings');
@@ -510,7 +553,7 @@ describe('settings page', () => {
       expect(screen.queryByText(warning)).not.toBeInTheDocument();
       fireEvent.click(
         within(toggle.closest<HTMLElement>('[data-setting]')!).getByRole('button', {
-          name: 'Reset to environment or default',
+          name: 'Reset to environment or default for GitLab accounts',
         }),
       );
       expect(screen.getByText(warning)).toBeVisible();
@@ -627,12 +670,40 @@ describe('settings page', () => {
     const before = row.className;
     expect(within(row).queryByRole('button', { name: /^Reset/ })).not.toBeInTheDocument();
     fireEvent.change(url, { target: { value: 'https://x.test' } });
-    const reset = within(row).getByRole('button', { name: 'Reset to environment or default' });
+    const reset = within(row).getByRole('button', {
+      name: 'Reset to environment or default for GitLab URL',
+    });
     // Only the changed tint may differ; no padding or grid class does.
     expect(row.className.replace(/ bg-\[[^\]]+\]/, '').trim()).toBe(before.trim());
     const holder = reset.parentElement!;
     expect(holder).toHaveClass('absolute', 'top-3');
     expect(holder.parentElement).toBe(row);
+    // 28px under a mouse, 44px under a finger, and the gutter it sits in is
+    // wider under a finger so the larger button still covers nothing.
+    expect(reset).toHaveClass('!size-7', 'pointer-coarse:!size-11');
+    expect(row).toHaveClass('pr-12', 'pointer-coarse:pr-16');
+  });
+
+  it('names each reset button after its setting and keeps the tooltip text first', async () => {
+    mockFetch(settingsApi());
+    renderApp('/settings');
+    await openSection('Sessions');
+    const reset = screen.getByRole('button', { name: /^Reset to environment or default/ });
+    expect(reset).toHaveAccessibleName('Reset to environment or default for Idle timeout');
+  });
+
+  it('moves focus to the Undo button of the row after a reset', async () => {
+    mockFetch(settingsApi());
+    renderApp('/settings');
+    await openSection('Sessions');
+    const row = screen.getByLabelText('Idle timeout').closest<HTMLElement>('[data-setting]')!;
+    const reset = within(row).getByRole('button', {
+      name: 'Reset to environment or default for Idle timeout',
+    });
+    reset.focus();
+    fireEvent.click(reset);
+    expect(reset).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Undo Idle timeout' })).toHaveFocus();
   });
 
   it('resets a setting by sending null, and the reset can be undone', async () => {
@@ -642,13 +713,18 @@ describe('settings page', () => {
     const resetIn = (label: string) =>
       within(screen.getByLabelText(label).closest<HTMLElement>('[data-setting]')!).queryByRole(
         'button',
-        { name: 'Reset to environment or default' },
+        { name: `Reset to environment or default for ${label}` },
       );
     // Only values saved here, or edited and not saved yet, can be reset.
     expect(resetIn('GitLab URL')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('GitLab URL'), { target: { value: 'https://x.test' } });
     expect(resetIn('GitLab URL')).toBeInTheDocument();
-    expect(resetIn('GitLab URL')).toHaveTextContent('');
+    // An icon only: its text is for screen readers.
+    const shownText = [...resetIn('GitLab URL')!.childNodes]
+      .filter((n) => !(n instanceof Element && n.classList.contains('sr-only')))
+      .map((n) => n.textContent)
+      .join('');
+    expect(shownText).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Undo GitLab URL' }));
     expect(resetIn('GitLab URL')).not.toBeInTheDocument();
     await openSection('Sessions');
