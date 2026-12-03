@@ -32,3 +32,12 @@ export function recordRecentService(id: number): void {
     // Blocked storage only means the palette has no history.
   }
 }
+
+/** Forgets the history, for a session that ended on a browser others may share. */
+export function forgetRecentServices(): void {
+  try {
+    localStorage.removeItem(recentServicesKey);
+  } catch {
+    // Blocked storage holds nothing to forget.
+  }
+}

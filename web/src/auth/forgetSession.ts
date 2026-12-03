@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { QueryClient } from '@tanstack/react-query';
+import { forgetRecentServices } from '../components/shell/recentServices';
 
 /**
  * Every key Scanopsis keeps in the tab's sessionStorage starts with this:
@@ -18,11 +19,12 @@ export function scheduleDraftKey(userId: number): string {
 /**
  * Forgets what this tab holds of a session that ended (sign-out, a 401, a
  * restore that signed everyone out): the query cache and every Scanopsis
- * entry of sessionStorage, so the next person on a shared browser sees
+ * entry of sessionStorage, and the recent services of the command palette, so the next person on a shared browser sees
  * nothing of it.
  */
 export function forgetSession(queryClient: QueryClient) {
   queryClient.clear();
+  forgetRecentServices();
   try {
     const keys: string[] = [];
     for (let i = 0; i < sessionStorage.length; i++) {

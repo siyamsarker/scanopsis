@@ -1,7 +1,12 @@
 // Copyright 2026 Siyam Sarker
 // SPDX-License-Identifier: Apache-2.0
 
-import { readRecentServices, recentServicesKey, recordRecentService } from './recentServices';
+import {
+  forgetRecentServices,
+  readRecentServices,
+  recentServicesKey,
+  recordRecentService,
+} from './recentServices';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -38,5 +43,15 @@ describe('recent services', () => {
     });
     expect(readRecentServices()).toEqual([]);
     expect(() => recordRecentService(1)).not.toThrow();
+  });
+
+  it('forgets the history, and survives blocked storage doing so', () => {
+    recordRecentService(4);
+    forgetRecentServices();
+    expect(localStorage.getItem(recentServicesKey)).toBeNull();
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(() => forgetRecentServices()).not.toThrow();
   });
 });

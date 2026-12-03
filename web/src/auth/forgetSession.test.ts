@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { QueryClient } from '@tanstack/react-query';
+import { recentServicesKey, recordRecentService } from '../components/shell/recentServices';
 import { forgetSession, scheduleDraftKey } from './forgetSession';
 
-afterEach(() => sessionStorage.clear());
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
 
 describe('forgetSession', () => {
   it('empties the query cache and every Scanopsis entry of the tab, and nothing else', () => {
@@ -18,6 +22,13 @@ describe('forgetSession', () => {
     expect(sessionStorage.getItem(scheduleDraftKey(1))).toBeNull();
     expect(sessionStorage.getItem('scanopsis.setup-restore-upload')).toBeNull();
     expect(sessionStorage.getItem('other-app')).toBe('kept');
+  });
+
+  it('forgets the services this browser opened, so the next account does not see them', () => {
+    recordRecentService(3);
+    expect(localStorage.getItem(recentServicesKey)).not.toBeNull();
+    forgetSession(new QueryClient());
+    expect(localStorage.getItem(recentServicesKey)).toBeNull();
   });
 
   it('names the schedule draft after the user, so one admin never sees another one', () => {
