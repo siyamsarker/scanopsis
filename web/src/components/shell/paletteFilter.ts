@@ -17,6 +17,8 @@
  * scattered letters only count within the label itself, and low.
  */
 
+import { vulnerabilityId } from './nav';
+
 function norm(text: string) {
   return text.trim().toLowerCase();
 }
@@ -64,4 +66,9 @@ export function paletteFilter(value: string, search: string, keywords: string[] 
   if (value.startsWith('vulnerability:')) return 1;
   if (value.startsWith('page:')) return labelScore(q, words[0] ?? '', words.slice(1), 1);
   return labelScore(q, norm(value), words, 0.9);
+}
+
+/** True when the text is a vulnerability identifier the search page understands. */
+export function looksLikeVulnId(query: string): boolean {
+  return vulnerabilityId(query) !== null;
 }

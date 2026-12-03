@@ -21,6 +21,7 @@ const portfolio = {
         name: 'payments-api',
         gitlab_project_path: 'platform/payments-api',
       },
+      counts: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
     },
   ],
 };
@@ -218,7 +219,7 @@ describe('protected layout', () => {
       target: { value: 'cve-2024-3094' },
     });
     const offer = await within(palette).findByRole('option', {
-      name: 'Search vulnerability CVE-2024-3094',
+      name: 'Search for CVE-2024-3094 in every service',
     });
     // The ID is a match, so the palette does not also claim that nothing matches.
     expect(within(palette).queryByText(/Nothing matches/)).toBeNull();

@@ -1,9 +1,11 @@
 // Copyright 2026 Siyam Sarker
 // SPDX-License-Identifier: Apache-2.0
 
+import { useEffect } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { useOverview, useService, useSonar, useTrends, type Overview } from '../api/service';
+import { recordRecentService } from '../components/shell/recentServices';
 import { Breadcrumb } from '../components/layout';
 import { EmptyState, Skeleton } from '../components/states';
 import type { GateState } from '../viz';
@@ -109,6 +111,11 @@ function Dashboard({ id }: { id: number }) {
   const sonar = useSonar(id);
   const trends = useTrends(id, refParam, Number(days), lanes === 'all');
   const first = useFirstView(`service-${id}`);
+
+  const loaded = service.isSuccess;
+  useEffect(() => {
+    if (loaded) recordRecentService(id);
+  }, [loaded, id]);
 
   if (service.error instanceof ApiError && service.error.status === 404) return <NotFound />;
 

@@ -18,12 +18,14 @@ import {
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { usePortfolio } from '../../api/portfolio';
+import { usePortfolio, type PortfolioItem } from '../../api/portfolio';
 import { useTheme, type Theme } from '../../theme';
 import { useReturnFocus } from '../Dialog';
 import { Kbd } from '../inputs';
 import { navFor, vulnerabilityId } from './nav';
 import { paletteFilter } from './paletteFilter';
+import { readRecentServices } from './recentServices';
+import { riskPoints } from '../../viz/risk';
 
 const itemClass =
   'flex min-h-10 cursor-default items-center gap-3 rounded-[8px] px-3 text-body-s text-text select-none ' +
@@ -87,6 +89,73 @@ function ServiceItems({ run }: { run: (to: string) => void }) {
         </Item>
       ))}
     </Command.Group>
+  );
+}
+
+function ServiceRow({
+  service,
+  value,
+  run,
+}: {
+  service: PortfolioItem['service'];
+  value: string;
+  run: (to: string) => void;
+}) {
+  return (
+    <Item
+      value={value}
+      icon={Boxes}
+      hint={<span className="font-mono">{service.gitlab_project_path}</span>}
+      onSelect={() => run(`/services/${service.id}`)}
+    >
+      {service.name}
+    </Item>
+  );
+}
+
+/**
+ * What an empty palette leads with: the services this browser opened last,
+ * then up to three with critical findings, riskiest first. Both come from the
+ * portfolio the palette already loads; an empty group draws nothing.
+ */
+function LeadGroups({ run }: { run: (to: string) => void }) {
+  const portfolio = usePortfolio();
+  const items = portfolio.data?.items ?? [];
+  const byId = new Map(items.map((item) => [item.service.id, item.service]));
+  const recent = readRecentServices()
+    .map((id) => byId.get(id))
+    .filter((service) => service !== undefined);
+  const urgent = items
+    .filter((item) => item.counts.critical > 0)
+    .sort((a, b) => riskPoints(b.counts) - riskPoints(a.counts))
+    .slice(0, 3);
+  return (
+    <>
+      {recent.length > 0 ? (
+        <Command.Group heading="Recent" className={groupClass}>
+          {recent.map((service) => (
+            <ServiceRow
+              key={service.id}
+              service={service}
+              value={`recent:${service.id}`}
+              run={run}
+            />
+          ))}
+        </Command.Group>
+      ) : null}
+      {urgent.length > 0 ? (
+        <Command.Group heading="Needs attention" className={groupClass}>
+          {urgent.map(({ service }) => (
+            <ServiceRow
+              key={service.id}
+              service={service}
+              value={`attention:${service.id}`}
+              run={run}
+            />
+          ))}
+        </Command.Group>
+      ) : null}
+    </>
   );
 }
 
@@ -179,10 +248,11 @@ export default function CommandPalette({
                     hint={<CornerDownLeft size={14} strokeWidth={1.75} aria-hidden="true" />}
                     onSelect={() => run(`/search?id=${encodeURIComponent(vulnId)}`)}
                   >
-                    Search vulnerability <span className="font-mono">{vulnId}</span>
+                    Search for <span className="font-mono">{vulnId}</span> in every service
                   </Item>
                 </Command.Group>
               ) : null}
+              {open && query.trim() === '' ? <LeadGroups run={run} /> : null}
               {navFor(isAdmin).map((group) => (
                 <Command.Group
                   key={group.label}

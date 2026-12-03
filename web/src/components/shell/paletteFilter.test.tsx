@@ -3,7 +3,7 @@
 
 import { render, screen } from '@testing-library/react';
 import { Command } from 'cmdk';
-import { isSubsequence, paletteFilter } from './paletteFilter';
+import { isSubsequence, looksLikeVulnId, paletteFilter } from './paletteFilter';
 
 const payments = ['payments-api', 'platform/payments-api'];
 const searchPage = ['Search', 'vulnerability', 'cve', 'ghsa'];
@@ -85,5 +85,15 @@ describe('paletteFilter', () => {
     const options = screen.getAllByRole('option').map((o) => o.textContent);
     expect(options[0]).toBe('payments-api');
     expect(options).not.toContain('Search');
+  });
+});
+
+describe('looksLikeVulnId', () => {
+  it('knows the identifiers the search page accepts', () => {
+    expect(looksLikeVulnId('CVE-2024-2961')).toBe(true);
+    expect(looksLikeVulnId(' cve-2024-2961 ')).toBe(true);
+    expect(looksLikeVulnId('GHSA-jfh8-c2jp-5v3q')).toBe(true);
+    expect(looksLikeVulnId('payments')).toBe(false);
+    expect(looksLikeVulnId('CVE-2024')).toBe(false);
   });
 });
