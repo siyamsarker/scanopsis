@@ -190,30 +190,48 @@ const GATE_ROW = 18;
 const LANE_LABEL = 18;
 const COVERAGE_HEIGHT = 56;
 const AXIS_BAND = 22;
+/** Adjacent count ticks are at least this far apart, so labels never crowd. */
+const MIN_TICK_GAP = 24;
 /** The New / Fixed captions sit this far above and below the zero line. */
-const CAPTION_OFFSET = 13;
-/** A tick closer than this to zero would collide with a caption. */
-const CAPTION_CLEARANCE = 26;
+const CAPTION_OFFSET = 12;
 /** Room beside the outermost columns for half a centred date label. */
 const LABEL_HALF = 28;
 
 /**
+ * The smallest round count step (1, 2, 5, 10, 20, 25, 50, 100, …) that keeps
+ * ticks at least `minGap` px apart at `pxPerUnit`. Counts are whole, so the
+ * step is never below 1.
+ */
+export function countStep(pxPerUnit: number, minGap = MIN_TICK_GAP): number {
+  if (!(pxPerUnit > 0)) return 1;
+  for (let p = 1; ; p *= 10) {
+    for (const m of [1, 2, 2.5, 5]) {
+      const step = m * p;
+      if (Number.isInteger(step) && step * pxPerUnit >= minGap) return step;
+    }
+  }
+}
+
+/**
  * The count axis of one lane. Both sides read as magnitudes: new findings
  * count up from zero, fixed findings count down from it but are labelled as
- * the positive number they are. "New" and "Fixed" sit right by the zero line
- * so the two directions explain themselves.
+ * the positive number they are. One step serves both sides, so equal
+ * distances mean equal counts, and it is wide enough that labels never
+ * crowd. "New" and "Fixed" sit right by the zero line, between it and the
+ * first tick on their side, so the two directions explain themselves.
  */
 export function stripAxis(lane: StripLane, x: number): StripAxis {
-  // Outermost first, so a crowded side keeps its extreme tick.
-  const values = stripTicks(lane.y, 3).sort((a, b) => Math.abs(b) - Math.abs(a));
-  const ticks: AxisTick[] = [{ value: 0, y: lane.baseline, text: '0' }];
-  for (const v of values) {
-    if (v === 0) continue;
-    const y = lane.y(v);
-    if (Math.abs(y - lane.baseline) < CAPTION_CLEARANCE) continue;
-    if (ticks.some((t) => Math.abs(t.y - y) < 14)) continue;
-    ticks.push({ value: v, y, text: formatCount(Math.abs(v), true) });
+  const [lo, hi] = lane.y.domain();
+  const pxPerUnit = Math.abs(lane.y(1) - lane.y(0));
+  const step = countStep(pxPerUnit);
+  const ticks: AxisTick[] = [];
+  // Whole multiples of the step, so the outermost tick on each side is the
+  // last one that fits; "|| 0" keeps a -0 out.
+  for (let i = -Math.floor(-lo / step); i * step <= hi; i++) {
+    const v = i * step || 0;
+    ticks.push({ value: v, y: lane.y(v), text: formatCount(Math.abs(v), true) });
   }
+  // Top to bottom.
   ticks.sort((a, b) => a.y - b.y);
   return {
     ticks,

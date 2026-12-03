@@ -194,6 +194,70 @@ describe('strip layout', () => {
     );
   });
 
+  it('spaces the count ticks evenly, one round step on both sides of zero', () => {
+    const strip = (newMax: number, fixedMax: number) =>
+      normalizePoints([
+        {
+          pipelineId: 1,
+          at: '2026-11-17T10:00Z',
+          ref: 'main',
+          newBySeverity: { high: newMax },
+          fixedCount: 0,
+        },
+        {
+          pipelineId: 2,
+          at: '2026-11-18T10:00Z',
+          ref: 'main',
+          newBySeverity: { low: 1 },
+          fixedCount: fixedMax,
+        },
+        { pipelineId: 3, at: '2026-11-19T10:00Z', ref: 'main', newBySeverity: {}, fixedCount: 1 },
+        {
+          pipelineId: 4,
+          at: '2026-11-20T10:00Z',
+          ref: 'main',
+          newBySeverity: { medium: 1 },
+          fixedCount: 0,
+        },
+        { pipelineId: 5, at: '2026-11-21T10:00Z', ref: 'main', newBySeverity: {}, fixedCount: 0 },
+      ]);
+    const cases: [number, number, number][] = [
+      // new max, fixed max, the step the axis should use
+      [34, 68, 20],
+      [2, 1, 1],
+    ];
+    for (const [newMax, fixedMax, step] of cases) {
+      for (const width of [390, 1440]) {
+        const layout = layoutStrip(strip(newMax, fixedMax), {
+          width,
+          plotHeight: 168,
+          split: false,
+          minStep: 3,
+        });
+        const axis = layout.axis;
+        if (!axis) throw new Error('a single lane has a count axis');
+        const { baseline } = layout.lanes[0];
+        const values = axis.ticks.map((t) => t.value);
+        // (a) One step on both sides: every tick is a multiple of it, with no holes.
+        const up = values.filter((v) => v > 0).sort((a, b) => a - b);
+        const down = values.filter((v) => v < 0).sort((a, b) => b - a);
+        expect(up.length).toBeGreaterThan(0);
+        expect(down.length).toBeGreaterThan(0);
+        expect(up).toEqual(up.map((_, i) => (i + 1) * step));
+        expect(down).toEqual(down.map((_, i) => -(i + 1) * step));
+        // Equal counts sit at equal distances from zero on both sides.
+        const at = (v: number) => axis.ticks.find((t) => t.value === v)?.y ?? Number.NaN;
+        expect(baseline - at(step)).toBeCloseTo(at(-step) - baseline);
+        // (b) Adjacent ticks never crowd.
+        const ys = axis.ticks.map((t) => t.y).sort((a, b) => a - b);
+        for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThanOrEqual(24);
+        for (const c of axis.captions) {
+          expect(axis.ticks.every((t) => Math.abs(t.y - c.y) >= 12)).toBe(true);
+        }
+      }
+    }
+  });
+
   it('centres each date label under its own bar', () => {
     for (const width of [390, 720, 1440]) {
       const layout = layoutStrip(points, {
