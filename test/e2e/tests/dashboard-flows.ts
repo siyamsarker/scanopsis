@@ -806,6 +806,13 @@ export function registerDashboardFlows(session: Session): void {
     await expect(secrets.getByRole('row')).toHaveCount(secretFs.secretRules.length + 1);
     for (const rule of secretFs.secretRules) await expect(secrets).toContainText(rule);
     await expect(secrets).toContainText('config.env');
+    // Rule and place, never the secret itself.
+    const html = await page.content();
+    for (const value of [fakeAwsKey, fakeAwsSecret, 'wJalrXUtnFEMI']) {
+      expect(html).not.toContain(value);
+      expect(await main(page).innerText()).not.toContain(value);
+      expect(await page.locator('body').innerText()).not.toContain(value);
+    }
   });
 
   test('28. settings sections open by their address', async () => {
