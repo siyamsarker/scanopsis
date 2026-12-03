@@ -8,7 +8,7 @@ import { Link } from 'react-router';
 import type { PortfolioItem, ServiceHistory } from '../../api/portfolio';
 import { TargetLink } from '../../components/Freshness';
 import { Skeleton } from '../../components/states';
-import { formatInt, formatPercent, relativeTime } from '../../format';
+import { formatInt, formatPercent, formatShortDate, relativeTime } from '../../format';
 import {
   Delta,
   GateGlyph,
@@ -61,6 +61,13 @@ export function CountsLine({
         </span>
       ) : null}
     </p>
+  );
+}
+
+/** A spark of pipelines that changed nothing would draw a bare line. */
+function hasChange(points: ServiceHistory['points']) {
+  return sparkPoints(points, '').some(
+    (p) => p.fixedCount > 0 || Object.values(p.newBySeverity).some((n) => (n ?? 0) > 0),
   );
 }
 
@@ -161,14 +168,16 @@ export const ServiceCard = forwardRef<
       {scanned ? (
         <>
           <CountsLine counts={counts} fixable={item.fixable} />
-          <div className="flex min-h-[30px] items-center gap-3">
-            {history && history.length > 1 ? (
+          <div data-testid="pipeline-slot" className="flex h-[30px] items-center gap-3">
+            {history && history.length > 1 && hasChange(history) ? (
               <Spark points={history} gitRef={item.ref ?? ''} />
             ) : historyLoading ? (
               <Skeleton className="h-[30px] flex-1" />
             ) : (
-              <p className="text-caption text-text-faint">
-                The spark fills in from the second pipeline.
+              <p className="truncate text-caption text-text-faint">
+                {history && history.length > 1
+                  ? `No change since pipeline #${history[0].pipeline_id}`
+                  : `First pipeline ${formatShortDate(history?.[0]?.at ?? item.last_scan_at ?? '')}`}
               </p>
             )}
           </div>

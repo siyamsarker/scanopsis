@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, useLocation } from 'react-router';
 import { createQueryClient } from '../../api/queryClient';
 import type { Portfolio, PortfolioHistory, PortfolioItem } from '../../api/portfolio';
+import { formatShortDate } from '../../format';
 import { apiError, chooseOption, json, makeUser, mockFetch } from '../../test-utils';
 import { PortfolioPage } from '../PortfolioPage';
 import {
@@ -540,10 +541,64 @@ describe('PortfolioPage', () => {
     expect(a.getByRole('img', { name: /last 2 pipelines/ })).toBeInTheDocument();
     // A scan older than seven days is marked stale.
     expect(card('bravo').getByText(/Stale, scanned/)).toBeInTheDocument();
-    // One pipeline only: no spark yet.
+    // One pipeline only: no spark yet, a dated line instead.
     expect(
-      await card('echo').findByText('The spark fills in from the second pipeline.'),
+      await card('echo').findByText(`First pipeline ${formatShortDate(daysAgo(3))}`),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText('The spark fills in from the second pipeline.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('dates the first pipeline from its history point when there is exactly one', async () => {
+    historyBody = {
+      ...history,
+      services: [
+        {
+          service_id: 5,
+          ref: 'main',
+          points: [{ pipeline_id: 50, at: daysAgo(4), counts: { ...zero, high: 5, medium: 1 } }],
+        },
+      ],
+    };
+    renderPage();
+    await screen.findByRole('link', { name: 'echo' });
+    expect(
+      await card('echo').findByText(`First pipeline ${formatShortDate(daysAgo(4))}`),
+    ).toBeInTheDocument();
+  });
+
+  it('never draws a bare line for a history with no change', async () => {
+    historyBody = {
+      ...history,
+      services: [
+        {
+          service_id: 1,
+          ref: 'main',
+          points: [
+            { pipeline_id: 10, at: daysAgo(2), counts: { ...zero, critical: 1, high: 2 } },
+            { pipeline_id: 11, at: daysAgo(1), counts: { ...zero, critical: 1, high: 2 } },
+          ],
+        },
+      ],
+    };
+    renderPage();
+    await screen.findByRole('link', { name: 'alpha' });
+    const a = card('alpha');
+    expect(await a.findByText('No change since pipeline #10')).toBeInTheDocument();
+    expect(a.queryByRole('img', { name: /pipelines/ })).not.toBeInTheDocument();
+  });
+
+  it('gives every scanned card a pipeline slot holding a spark or a line', async () => {
+    renderPage();
+    await screen.findByRole('link', { name: 'alpha' });
+    await waitFor(() => expect(screen.queryAllByTestId('pipeline-slot')).toHaveLength(4));
+    for (const slot of screen.getAllByTestId('pipeline-slot')) {
+      const filled =
+        within(slot).queryByRole('img', { name: /pipelines/ }) !== null ||
+        /^(First pipeline|No change since)/.test(slot.textContent ?? '');
+      expect(filled).toBe(true);
+    }
   });
 
   it('names the branch the numbers come from', async () => {
@@ -714,7 +769,7 @@ describe('PortfolioPage', () => {
     expect(await screen.findByRole('link', { name: 'alpha' })).toBeInTheDocument();
     await waitFor(() =>
       expect(
-        card('alpha').getByText('The spark fills in from the second pipeline.'),
+        card('alpha').getByText(`First pipeline ${formatShortDate(daysAgo(1))}`),
       ).toBeInTheDocument(),
     );
     expect(screen.queryByText(/since 7 days ago/)).not.toBeInTheDocument();
