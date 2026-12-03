@@ -51,6 +51,16 @@ export function useEarlierScans(id: number, enabled: boolean) {
   });
 }
 
+/** The secrets one scan found, suppressed ones included; never the matched text. */
+export function useScanSecrets(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['scan', id, 'secrets'],
+    enabled,
+    queryFn: async () =>
+      unwrap(await api.GET('/api/v1/scans/{id}/secrets', { params: { path: { id } } })),
+  });
+}
+
 export function useScanService(serviceId: number | undefined) {
   return useQuery({
     queryKey: ['scan', 'service', serviceId],

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { SecretFinding } from '../../api/findings';
 import type { Scan, ScanDiff, ScanSummary, Vulnerability } from '../../api/scan';
 import { apiError, json, makeUser, mockFetch, renderApp, type Handler } from '../../test-utils';
 
@@ -104,6 +105,7 @@ function api(
     diff?: Handler;
     scans?: Handler;
     earlier?: Handler;
+    secrets?: Handler;
   } = {},
 ) {
   const handler: Handler = async (call) => {
@@ -120,6 +122,8 @@ function api(
         })
       );
     }
+    if (call.path === '/api/v1/scans/7/secrets')
+      return (await over.secrets?.(call)) ?? json(200, { items: [] });
     if (call.path === '/api/v1/services/3') {
       return json(200, {
         id: 3,
@@ -140,6 +144,27 @@ function api(
   };
   return mockFetch(handler);
 }
+
+function secret(id: number, over: Partial<SecretFinding> = {}): SecretFinding {
+  return {
+    id,
+    scan_id: 7,
+    artifact_key: '.',
+    artifact_name: '/builds/x/0/pay/api',
+    target: `config/app${id}.yml`,
+    rule_id: `aws-access-key-id-${id}`,
+    category: 'AWS',
+    severity: 'CRITICAL',
+    title: `Title ${id}`,
+    start_line: 12,
+    end_line: 14,
+    suppressed: false,
+    ...over,
+  };
+}
+
+const secretCalls = (calls: { path: string }[]) =>
+  calls.filter((c) => c.path.endsWith('/secrets')).length;
 
 const diffCalls = (calls: { path: string }[]) =>
   calls.filter((c) => c.path.startsWith('/api/v1/scans/7/diff')).map((c) => c.path);
@@ -460,5 +485,95 @@ describe('scan detail', () => {
     renderApp('/scans/7');
     expect(await screen.findByText('Scan failed.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /try again|retry/i })).toBeInTheDocument();
+  });
+
+  describe('secrets of the scan', () => {
+    const fs = {
+      kind: 'secret-fs',
+      artifact_key: '.',
+      artifact_name: '/builds/x',
+      secrets: 2,
+    } as const;
+
+    it('lists a source tree scan secrets with rule, severity, location and category', async () => {
+      api({
+        scan: fs,
+        secrets: () =>
+          json(200, {
+            items: [secret(1), secret(2, { severity: 'LOW', suppressed: true, start_line: 0 })],
+          }),
+      });
+      renderApp('/scans/7');
+      const table = await screen.findByRole('table', { name: 'Secrets in this scan' });
+      const rows = within(table).getAllByRole('row').slice(1);
+      expect(rows).toHaveLength(2);
+      expect(within(rows[0]).getByText('aws-access-key-id-1')).toBeInTheDocument();
+      expect(within(rows[0]).getByText('Critical')).toBeInTheDocument();
+      const where = within(rows[0]).getByText('config/app1.yml');
+      expect(where.className).toContain('font-mono');
+      expect(where).toHaveTextContent('config/app1.yml:12–14');
+      expect(within(rows[0]).getByText('AWS')).toBeInTheDocument();
+      expect(within(rows[0]).queryByText('Suppressed')).toBeNull();
+      expect(within(rows[1]).getByText('Suppressed')).toBeInTheDocument();
+      expect(within(rows[1]).getByText('config/app2.yml')).toHaveTextContent(/^config\/app2\.yml$/);
+      expect(screen.getByRole('link', { name: 'See where they are' })).toHaveAttribute(
+        'href',
+        '/services/3/findings?ref=release%2F1.x&tab=secrets',
+      );
+    });
+
+    it('says so when a source tree scan has no secret to list', async () => {
+      api({ scan: { ...fs, secrets: 0 } });
+      renderApp('/scans/7');
+      expect(await screen.findByText('No secrets in this scan')).toBeInTheDocument();
+      expect(screen.queryByRole('table', { name: 'Secrets in this scan' })).toBeNull();
+    });
+
+    it('lists the secrets under the posture of an image scan that has some', async () => {
+      api({
+        secrets: () => json(200, { items: [secret(1, { artifact_key: scan.artifact_key })] }),
+      });
+      renderApp('/scans/7');
+      const table = await screen.findByRole('table', { name: 'Secrets in this scan' });
+      expect(within(table).getAllByRole('row')).toHaveLength(2);
+    });
+
+    it('makes no request for an image scan without secrets', async () => {
+      const { calls } = api({ scan: { secrets: 0 } });
+      renderApp('/scans/7');
+      await screen.findByRole('region', { name: 'Posture' });
+      await screen.findByRole('region', { name: 'What changed' });
+      expect(secretCalls(calls)).toBe(0);
+      expect(screen.queryByRole('table', { name: 'Secrets in this scan' })).toBeNull();
+    });
+
+    it('shows the loading and error states, and retries', async () => {
+      let fail = true;
+      api({
+        scan: fs,
+        secrets: () =>
+          fail ? apiError(500, 'internal', 'boom') : json(200, { items: [secret(1)] }),
+      });
+      renderApp('/scans/7');
+      expect(await screen.findByText('The secrets could not be loaded')).toBeInTheDocument();
+      fail = false;
+      fireEvent.click(screen.getByRole('button', { name: /Try again/ }));
+      expect(
+        await screen.findByRole('table', { name: 'Secrets in this scan' }),
+      ).toBeInTheDocument();
+    });
+
+    it('stacks the rows on a phone and lets long paths wrap or truncate', async () => {
+      const long = `${'deep/'.repeat(20)}credentials.yml`;
+      api({ scan: fs, secrets: () => json(200, { items: [secret(1, { target: long })] }) });
+      renderApp('/scans/7');
+      const table = await screen.findByRole('table', { name: 'Secrets in this scan' });
+      const row = within(table).getAllByRole('row')[1];
+      expect(row.className).toContain('grid-cols-1');
+      expect(row.className).toContain('sm:grid-cols-');
+      const where = within(row).getByText(long);
+      expect(where.className).toContain('break-all');
+      expect(where).toHaveAttribute('title', `${long}:12–14`);
+    });
   });
 });

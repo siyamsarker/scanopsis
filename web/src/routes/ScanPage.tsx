@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, Skeleton } from '../components/states';
 import { buttonClass } from '../ui';
 import { Changes } from './scan/Changes';
 import { Posture } from './scan/Posture';
+import { ScanSecrets } from './scan/ScanSecrets';
 import { ScanHeader, ScanHeaderSkeleton } from './scan/ScanHeader';
 import './findings/findings.css';
 
@@ -137,6 +138,7 @@ export function ScanPage() {
         serviceName={service.data?.name ?? (service.isError ? `Service ${data.service_id}` : '…')}
       />
       <Posture scan={data} />
+      <ScanSecrets scan={data} />
       {/* Diffs compare vulnerabilities; a secret scan has none to compare. */}
       {data.kind === 'image' ? <DiffSection key={data.id} scan={data} /> : null}
     </div>
