@@ -84,10 +84,21 @@ At the foot of the sidebar is the **account menu**, with your name and role:
 **Your account**, **Theme** (System, Light, Dark), **Keyboard shortcuts** and
 **Sign out**.
 
-**Search or jump to**, at the top of the sidebar, opens the command palette.
+The **Search** field at the top of the sidebar, with ⌘K (Ctrl+K) next to it,
+opens the command palette; on a phone, the magnifying glass in the top bar
+does. Before you type, the palette lists:
+
+- **Recent**: the last 5 services you opened in this browser, newest first;
+- **Needs attention**: up to 3 services with critical findings, the highest
+  risk first;
+- **Pages**, and **Admin** for admins: the pages of the sidebar.
+
+The recent services are kept in this browser only and are never sent to the
+server. Scanopsis forgets them when someone signs in or out in this browser.
+
 Type to find a page, a service, a theme or an account action. Type a CVE or
-GHSA ID, such as `CVE-2024-3094`, and choose **Search vulnerability** to see
-every service that has it.
+GHSA ID, such as `CVE-2024-3094`, and choose **Search for CVE-2024-3094 in
+every service** to see every service that has it.
 
 | Keys | What they do |
 | --- | --- |
@@ -153,26 +164,34 @@ A change in risk has an arrow: ▲ means more risk (worse), ▼ less risk
 
 ## The portfolio
 
-![The portfolio in the dark theme: the portfolio risk with its change in the last 7 days, the list of what needs attention, and one card per service with its risk ring, open findings by severity, the change since the previous pipeline, the quality gate, coverage and the time of the last scan](images/portfolio-dark.png)
+![The portfolio in the dark theme: the portfolio risk with its change in the last 7 days, the list of what needs attention with critical findings first, and one card per service with its risk ring, open findings by severity, the change since the previous pipeline, its recent pipelines or the date of its first pipeline, the quality gate, coverage and the time of the last scan](images/portfolio-dark.png)
 
 The portfolio is the home page: every service, ranked by risk, on its
 dashboard branch. Archived services are left out.
 
 **Portfolio risk** is the risk of all services together. Next to it is the
 change in the last 7 days, and the line under it shows the risk on each day of
-the last week. The bar shows the open findings by severity, and the sentence
-under it how many there are in how many services. **How it is counted**
-explains the sum.
+the last week, in the colour of failed when the risk rose and of passed when it
+fell. When the risk is the same as 7 days ago, it says "No change in 7 days",
+and if the risk did not move at all that week, it draws no line. While
+Scanopsis has less than 7 days of history, it says "Tracking since 28 Nov",
+with the day the history starts, instead. The bar shows the open findings by
+severity, and the sentence under it how many there are in how many services.
+**How it is counted** explains the sum.
 
-**Needs attention** lists what to look at first:
+**Needs attention** lists what to look at first, the most urgent first:
 
-- how many of the services with a SonarQube analysis fail their quality gate;
-- how many services have critical findings;
-- how many services have no scan in the last 7 days;
-- how many findings have a fixed version, and in how many services.
+1. how many services have critical findings;
+2. how many of the services with a SonarQube analysis fail their quality gate;
+3. how many services have no scan in the last 7 days;
+4. how many findings have a fixed version, and in how many services.
 
-Select a line to show only those services. **Biggest change in the latest
-pipeline** names the service whose last pipeline moved its risk the most.
+Only the lines with something to show are listed. Select a line to show only
+those services, and select it again to show all. What needs nothing is summed
+up in one quiet line, such as "All clear: critical findings, quality gate".
+While no service has a SonarQube analysis, a note at the bottom says "No
+SonarQube analysis yet". **Biggest change in the latest pipeline** names the
+service whose last pipeline moved its risk the most.
 
 Below are the controls for the list of services:
 
@@ -190,7 +209,9 @@ Each **card** shows:
 - the change in risk since the previous pipeline, such as "▼ 31 since #5112";
 - the open findings by severity, and how many are fixable;
 - a small chart of the findings each recent pipeline added (above the line)
-  and fixed (below it). It starts with the second pipeline;
+  and fixed (below it). A service with one pipeline shows "First pipeline
+  24 Nov" there instead, and one whose pipelines added and fixed nothing says
+  "No change since pipeline #5112";
 - the quality gate, the coverage, and when the last scan ran. A service
   without a scan in the last 7 days says "Stale".
 
@@ -198,7 +219,7 @@ Select a card to open the service.
 
 ## A service
 
-![The service page of payments-api in the light theme: the risk ring, a one-line verdict, the branch shown, when Trivy and SonarQube last ran, and the pipeline chart with new findings above the line, fixed findings below it, the quality gate of each pipeline and the coverage on new code](images/guide-service-light.png)
+![The service page of payments-api in the light theme: a line along the top of the header in the colour of the failed quality gate, the risk ring, a one-line verdict, the branch shown, when Trivy and SonarQube last ran, and the pipeline chart with new findings above the line and fixed findings below it, captioned New and Fixed on its axis, the quality gate of each pipeline and the coverage on new code](images/guide-service-light.png)
 
 The top of the page sums up the service:
 
@@ -214,6 +235,11 @@ The top of the page sums up the service:
 - when Trivy last scanned (with a link to the pipeline) and when SonarQube
   last analysed.
 
+A thin line along the top of this header, and a soft glow behind the risk
+ring, show how the service stands at a glance: in the colour of failed when
+the quality gate failed, otherwise in the colour of the most severe open
+finding, or of passed when nothing is open.
+
 **Explore findings** opens the [findings](#findings) of the branch. **Open
 pipeline** opens the pipeline in GitLab, **Open in SonarQube** the project in
 SonarQube. The branch menu at the top right shows another branch that has
@@ -222,16 +248,26 @@ scans.
 ### Pipelines
 
 The chart shows what each pipeline changed: new findings above the line,
-coloured by severity, and fixed findings below it in grey. Above a pipeline, a
-tick (passed) or a cross (failed) shows its quality gate. The line under the
-bars is the coverage: **Coverage on new code** when the quality gate has a
-condition on it, otherwise the overall coverage, labelled **Coverage**. The
-dashed line is the coverage the quality gate asks for, when it has such a
-condition (in the legend, for example, "Gate 80%").
+coloured by severity, and fixed findings below it in grey. The numbers on its
+axis count up from the line in both directions, with **New** above it and
+**Fixed** below. Above a pipeline, a tick (passed) or a cross (failed) shows
+its quality gate. The line under the bars is the coverage: **Coverage on new
+code** when the quality gate has a condition on it, otherwise the overall
+coverage, labelled **Coverage**. The dashed line is the coverage the quality
+gate asks for, when it has such a condition (in the legend, for example,
+"Gate 80%").
 
 - **This branch** or **All branches** chooses which pipelines are shown.
 - **30 days**, **90 days** or **180 days** chooses the period.
 - Select a pipeline to open its scan.
+
+With only one or two pipelines in the chosen branches and period, a short
+list takes the place of the chart, newest first. Each row has the pipeline,
+which opens its scan, its date, what it changed, such as "+3 new" with the
+marks of their severities and "−9 fixed", and its quality gate, such as "Gate
+failed". A pipeline whose scan is the first of its artifact says "first
+scan", and "Starting point" when it changed nothing else. The chart comes
+back from 3 pipelines.
 
 The sentence under the chart adds up the period, for example "13 pipelines on
 main in the last 90 days: 34 new and 46 fixed."
@@ -303,6 +339,12 @@ is fixable, and the number of packages and images. **Clear filters** removes
 every filter. Sort the list by **Severity**, **Vulnerability and package** or
 **First seen**.
 
+On a phone, each finding is a card instead of a table row. Its first line has
+the severity, the vulnerability ID and how long ago it was first seen. Its
+second line has the package with the installed version and the fixed version,
+such as `pip 23.0.1 → 26.1`, or "no fix yet", and the title follows in full.
+Tap a card to open the same detail panel.
+
 ![The detail panel of a finding in the dark theme: the vulnerability ID and title, its severity and risk points, the fix with the installed version, the fixed version and a copyable upgrade command, the other services that have the same vulnerability, and the details of where it was found](images/guide-finding-dark.png)
 
 Select a finding to open its detail panel:
@@ -370,9 +412,14 @@ details** in a finding's detail panel. The scan page shows:
   when Scanopsis **Received** it;
 - the scan's open findings by severity, its risk, and how many are fixable,
   suppressed and secrets;
-- **What changed**: the fixed and new findings per severity, the **Net risk
-  change**, and the tabs **New**, **Fixed** and **Unchanged** with the
-  findings themselves.
+- **Secrets in this scan**, on a secret scan, and on an image scan that found
+  secrets in its layers: each secret with its severity, the rule, the file and
+  lines, the category, and **Suppressed** for one your pipeline told Trivy to
+  ignore. The secret itself never shows; Scanopsis does not store it. A secret
+  scan that found nothing says "No secrets in this scan";
+- **What changed**, on an image scan: the fixed and new findings per
+  severity, the **Net risk change**, and the tabs **New**, **Fixed** and
+  **Unchanged** with the findings themselves.
 
 Scanopsis compares with the previous scan of the same artifact on the same
 branch. To compare with another one, open **Compared with** and choose any
@@ -506,9 +553,23 @@ tour; the linked guides give the steps.
   See [read the audit log](operations.md#read-the-audit-log).
 - **Backups**: back up now, schedule backups, upload, download and restore.
   See [backup and restore](operations.md#backup-and-restore).
-- **Settings**: GitLab, sign-in, sessions, SonarQube, scan uploads and
-  retention. Changes apply when you save, without a restart. See the
-  [configuration reference](configuration.md). In **Sign-in**, the switches
+- **Settings**: the sections **GitLab**, **Sign-in**, **Sessions**,
+  **SonarQube**, **Scan uploads**, **Retention** and **Updates**. Changes
+  apply when you save, without a restart. See the
+  [configuration reference](configuration.md).
+  - One section shows at a time: choose it in the list of sections. Each
+    section has its own address, such as `/settings#sessions`, to bookmark or
+    send, and the browser's Back button returns to the section before.
+  - Edits you have not saved stay when you switch sections. The list counts
+    them per section, and **Save changes** saves every section at once.
+  - A value set on this page, or changed and not saved yet, has a reset icon
+    button at its top right, **Reset to environment or default** (**Reset to
+    default** for a setting without an environment variable). The value then
+    goes back to the environment variable or the default when you save.
+  - **Details**, under each setting, shows its key, such as `gitlab.url`, and
+    its environment variable, for your `.env` file.
+
+  In **Sign-in**, the switches
   **Local accounts** and **GitLab accounts** turn each way of signing in on or
   off. One of these two always stays on, and Scanopsis refuses a change, here
   or on the **Users** page, after which no enabled admin could sign in. These
@@ -542,6 +603,7 @@ tour; the linked guides give the steps.
 | See why a finding is suppressed | In the findings, tick **Include suppressed** and open the finding. The reason is under its severity. |
 | Compare two scans | Open a scan from **Recent scans**, then choose another one in **Compared with**. |
 | Find a CVE across services | Open **Search**, or press Ctrl+K (⌘K) and type the ID. |
+| Go back to a service you opened recently | Press Ctrl+K (⌘K) and choose it under **Recent**. |
 | Check a number against Trivy or SonarQube | Follow [verifying the numbers](verification.md). |
 | Switch to the dark theme | Account menu, **Theme**, **Dark**. |
 | Sign out every other browser | **Your account**, **End all other sessions**. |

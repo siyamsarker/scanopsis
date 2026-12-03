@@ -23,7 +23,7 @@ results as the pipelines run and shows them together, per service and across
 all services, so you can answer "which services need attention?" in seconds
 instead of clicking through job logs and SonarQube projects.
 
-![The service dashboard of payments-api in the dark theme: a risk ring around the risk score with the failed quality gate, a one-line verdict of what changed since the previous pipeline, and the pipeline strip with new and fixed findings per pipeline, gate results and coverage on new code](docs/images/service-dark.png)
+![The service dashboard of payments-api in the dark theme: a risk ring around the risk score with the failed quality gate, a red line along the top of the header, a one-line verdict of what changed since the previous pipeline, and the pipeline chart with new findings above the line and fixed findings below it per pipeline, gate results and coverage on new code](docs/images/service-dark.png)
 
 > **Status:** install **0.6.0**, the newest version (branch `release/0.6.0`,
 > tag `v0.6.0`). It is an early version: every feature below works and is
@@ -127,7 +127,7 @@ flowchart LR
 ## Screenshots
 
 <p>
-  <img src="docs/images/portfolio-dark.png" alt="The portfolio in the dark theme: the portfolio risk and what needs attention above a card per service with its risk ring, findings by severity and recent pipelines" width="68%">
+  <img src="docs/images/portfolio-dark.png" alt="The portfolio in the dark theme: the portfolio risk of the last week and what needs attention, most urgent first, above a card per service with its risk ring, findings by severity and recent pipelines, or the date of its first pipeline" width="68%">
   <img src="docs/images/portfolio-light-phone.png" alt="The portfolio in the light theme on a phone: search, sort and filters above the service cards" width="22%">
 </p>
 
