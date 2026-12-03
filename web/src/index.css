@@ -34,6 +34,7 @@
   --brand: #9384f8;
   --brand-ink: #0a101f;
   --sidebar: var(--sunken);
+  --sidebar-field: var(--surface);
 
   --sev-critical: #ef5a76;
   --sev-high: #ee8f55;
@@ -54,7 +55,7 @@
   --ok-text: #4fcf9e;
   --fail: #ef5a76;
   --warn: #dcbc4e;
-  --fail-ink: #0d1526;
+  --fail-ink: #0a101f;
 
   --scrim: rgb(5 9 18 / 0.66);
   --highlight: inset 0 1px 0 rgb(255 255 255 / 0.04);
@@ -83,6 +84,7 @@
     --brand: #5646e6;
     --brand-ink: #ffffff;
     --sidebar: var(--surface);
+    --sidebar-field: var(--sunken);
 
     --sev-critical: #e11d48;
     --sev-high: #ea580c;
@@ -133,6 +135,7 @@
   --brand: #5646e6;
   --brand-ink: #ffffff;
   --sidebar: var(--surface);
+  --sidebar-field: var(--sunken);
 
   --sev-critical: #e11d48;
   --sev-high: #ea580c;
@@ -213,6 +216,7 @@
   --color-brand: var(--brand);
   --color-brand-ink: var(--brand-ink);
   --color-sidebar: var(--sidebar);
+  --color-sidebar-field: var(--sidebar-field);
   --color-wash: var(--wash);
 
   --color-sev-critical: var(--sev-critical);

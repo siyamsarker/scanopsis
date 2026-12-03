@@ -36,7 +36,10 @@ export function ratio(a, b) {
   return (x + 0.05) / (y + 0.05);
 }
 
-/** The custom properties with hex values declared in the first block matching `selector`. */
+/**
+ * The custom properties declared in the first block matching `selector` with
+ * a hex value, or with var() of another such property of the same block.
+ */
 export function tokensOf(css, selector) {
   const at = css.indexOf(selector);
   if (at < 0) throw new Error(`no block for ${selector}`);
@@ -44,6 +47,9 @@ export function tokensOf(css, selector) {
   const tokens = {};
   for (const match of body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{3,6})\s*;/g)) {
     tokens[match[1]] = parseHex(match[2]);
+  }
+  for (const match of body.matchAll(/--([a-z0-9-]+):\s*var\(--([a-z0-9-]+)\)\s*;/g)) {
+    if (tokens[match[2]]) tokens[match[1]] = tokens[match[2]];
   }
   return tokens;
 }
@@ -88,6 +94,10 @@ export function pairs(t) {
     add(`ok-text on ${s}`, t['ok-text'], t[s], 4.5);
     add(`line-strong (control border) on ${s}`, t['line-strong'], t[s], 3);
     add(`brand (focus ring) on ${s}`, t.brand, t[s], 3);
+  }
+  // The sidebar search field: its label and its hover text.
+  for (const fg of ['text', 'text-muted', 'text-faint']) {
+    add(`${fg} on sidebar-field`, t[fg], t['sidebar-field'], 4.5);
   }
   for (const s of PANELS) {
     add(`brand (link text) on ${s}`, t.brand, t[s], 4.5);

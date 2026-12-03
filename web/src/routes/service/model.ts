@@ -175,8 +175,6 @@ export function pipelinePoints(
 
 /* ---------------------------------------------------------------- verdict */
 
-export type VerdictTone = 'fail' | 'warn' | 'ok' | 'none';
-
 export interface VerdictInput {
   gate?: GateState;
   /** null when the ref has no scans. */
@@ -229,19 +227,12 @@ export function verdictSentence(input: VerdictInput): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }
 
-export function verdictTone(input: Pick<VerdictInput, 'gate' | 'counts'>): VerdictTone {
-  if (input.counts === null) return input.gate === 'fail' ? 'fail' : 'none';
-  if (input.gate === 'fail' || (input.counts.critical ?? 0) > 0) return 'fail';
-  if ((input.counts.high ?? 0) > 0) return 'warn';
-  return 'ok';
-}
-
 export type BandTone = Severity | 'fail' | 'ok' | 'none';
 
 /**
  * The tone of the service header line: fail when the gate failed, else the
  * worst open severity, ok when nothing is open, none only when there is no
- * data at all (as the verdict tone does).
+ * data at all.
  */
 export function bandTone(input: Pick<VerdictInput, 'gate' | 'counts'>): BandTone {
   if (input.gate === 'fail') return 'fail';

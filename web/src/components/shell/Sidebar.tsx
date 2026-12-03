@@ -156,7 +156,7 @@ export function PaletteButton({
       aria-label="Search or jump to"
       title={`Search or jump to (${mod} K)`}
       aria-keyshortcuts="Meta+K Control+K"
-      className="flex min-h-10 w-full items-center gap-2.5 rounded-inner border border-line bg-sunken px-3 text-left text-body-s text-text-faint transition-[border-color,color] duration-micro hover:border-line-strong hover:text-text-muted"
+      className="flex min-h-10 w-full items-center gap-2.5 rounded-inner border border-line bg-sidebar-field px-3 text-left text-body-s text-text-faint transition-[border-color,color] duration-micro hover:border-line-strong hover:text-text-muted"
     >
       <Search size={16} strokeWidth={1.75} aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate whitespace-nowrap">Search</span>

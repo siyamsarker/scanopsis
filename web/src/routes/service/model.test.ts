@@ -12,7 +12,6 @@ import {
   compareBase,
   scopeOf,
   verdictSentence,
-  verdictTone,
   type TrendPoint,
 } from './model';
 import { conditionRequirement, conditionValue } from './conditions';
@@ -203,14 +202,6 @@ describe('verdict', () => {
     expect(verdictSentence({ counts: null, newFindings: 0, fixed: 0, ref: null })).toBe(
       'No scans yet.',
     );
-  });
-
-  it('picks a tone', () => {
-    expect(verdictTone({ gate: 'pass', counts: counts(1) })).toBe('fail');
-    expect(verdictTone({ gate: 'fail', counts: zero })).toBe('fail');
-    expect(verdictTone({ counts: counts(0, 3) })).toBe('warn');
-    expect(verdictTone({ gate: 'pass', counts: zero })).toBe('ok');
-    expect(verdictTone({ counts: null })).toBe('none');
   });
 
   it('finds the pipeline of the previous scan of the newest image', () => {

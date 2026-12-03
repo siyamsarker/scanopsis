@@ -22,6 +22,7 @@ const themed = [
   'lens-b',
   'brand',
   'brand-ink',
+  'sidebar-field',
   'sev-critical',
   'sev-high',
   'sev-medium',
@@ -90,6 +91,32 @@ describe('design tokens', () => {
     const system = tokensOf(css, ':root:not([data-theme])');
     expect(Object.keys(system).length).toBeGreaterThan(0);
     expect(system).toEqual((themes(css) as Record<string, unknown>).light);
+  });
+
+  it('prints dark button text in the same ink on brand and on fail', () => {
+    const dark = (themes(css) as unknown as Record<string, Record<string, unknown>>).dark;
+    expect(dark['fail-ink']).toBeDefined();
+    expect(dark['fail-ink']).toEqual(dark['brand-ink']);
+  });
+
+  it('lifts the sidebar field off the sidebar in dark and keeps it sunken in light', () => {
+    const palettes = themes(css) as unknown as Record<string, Record<string, unknown>>;
+    expect(palettes.dark['sidebar-field']).toEqual(palettes.dark.surface);
+    expect(palettes.dark['sidebar-field']).not.toEqual(palettes.dark.sidebar);
+    expect(palettes.light['sidebar-field']).toEqual(palettes.light.sunken);
+  });
+
+  it('checks the text on the sidebar field', () => {
+    for (const palette of Object.values(themes(css) as Record<string, unknown>)) {
+      const labels = (pairs(palette) as Pair[]).map((p) => p.label);
+      expect(labels).toEqual(
+        expect.arrayContaining([
+          'text on sidebar-field',
+          'text-muted on sidebar-field',
+          'text-faint on sidebar-field',
+        ]),
+      );
+    }
   });
 
   it('defines a text colour for every severity in both themes', () => {

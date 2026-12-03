@@ -121,5 +121,8 @@ describe('command palette', () => {
     expect(button).toHaveTextContent(/^Search/);
     expect(button).not.toHaveTextContent('jump');
     expect(button).toHaveAttribute('title', expect.stringMatching(/^Search or jump to \(/));
+    // Its own field colour: the sunken colour vanishes on the dark sidebar.
+    expect(button).toHaveClass('bg-sidebar-field');
+    expect(button).not.toHaveClass('bg-sunken');
   });
 });
