@@ -843,6 +843,28 @@ Responses:
 | 404 | Not found. | `application/json` [Error](#error) |
 | 503 | The server is serving as many requests as it can and none became free within a few seconds (code busy). Nothing was done; retry after the number of seconds in Retry-After. | `application/json` [Error](#error) |
 
+### `GET /api/v1/scans/{id}/secrets`
+
+Secret findings of one scan, suppressed ones included. Matched values are never stored or returned.
+
+- Operation ID: `listScanSecrets`
+- Authentication: Session
+
+Parameters:
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| `id` | path | yes | integer (int64) |  |
+
+Responses:
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | Secret findings ordered by severity, then id. Empty when the scan found none. | `application/json` [SecretFindingList](#secretfindinglist) |
+| 401 | No valid session. | `application/json` [Error](#error) |
+| 404 | Not found. | `application/json` [Error](#error) |
+| 503 | The server is serving as many requests as it can and none became free within a few seconds (code busy). Nothing was done; retry after the number of seconds in Retry-After. | `application/json` [Error](#error) |
+
 ### `GET /api/v1/search/vulnerabilities`
 
 Every service and artifact whose current state contains a vulnerability ID, by default on the dashboard branch of each service and on protected refs.

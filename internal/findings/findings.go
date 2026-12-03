@@ -61,6 +61,7 @@ func (f *Findings) Handlers() map[string]http.Handler {
 		"getScan":                    http.HandlerFunc(f.getScan),
 		"getScanDiff":                http.HandlerFunc(f.scanDiff),
 		"listEarlierScans":           http.HandlerFunc(f.listEarlierScans),
+		"listScanSecrets":            http.HandlerFunc(f.listScanSecrets),
 		"listServiceVulnerabilities": http.HandlerFunc(f.listVulnerabilities),
 		"listServiceSecrets":         http.HandlerFunc(f.listSecrets),
 		"getServiceTrends":           http.HandlerFunc(f.trends),

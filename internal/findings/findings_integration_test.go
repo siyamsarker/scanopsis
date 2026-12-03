@@ -114,8 +114,8 @@ func TestHandlersCoverEveryOperation(t *testing.T) {
 	}
 	sort.Strings(got)
 	eq(t, "operations", got, []string{
-		"getScan", "getScanDiff", "getServiceOverview", "getServiceTrends", "listEarlierScans", "listServiceScans",
-		"listServiceSecrets", "listServiceVulnerabilities", "searchVulnerabilities",
+		"getScan", "getScanDiff", "getServiceOverview", "getServiceTrends", "listEarlierScans", "listScanSecrets",
+		"listServiceScans", "listServiceSecrets", "listServiceVulnerabilities", "searchVulnerabilities",
 	})
 }
 

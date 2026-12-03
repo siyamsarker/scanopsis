@@ -861,6 +861,18 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "404": { description: Not found., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { $ref: "#/components/responses/Busy" }
+  /api/v1/scans/{id}/secrets:
+    get:
+      tags: [findings]
+      summary: Secret findings of one scan, suppressed ones included. Matched values are never stored or returned.
+      operationId: listScanSecrets
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200": { description: "Secret findings ordered by severity, then id. Empty when the scan found none.", content: { application/json: { schema: { $ref: "#/components/schemas/SecretFindingList" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { description: Not found., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { $ref: "#/components/responses/Busy" }
   /api/v1/services/{id}/vulnerabilities:
     get:
       tags: [findings]

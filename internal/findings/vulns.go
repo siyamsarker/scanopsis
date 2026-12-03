@@ -230,15 +230,40 @@ func (f *Findings) listSecrets(w http.ResponseWriter, r *http.Request) {
 			f.internalError(w, r, "cannot list secrets", err)
 			return
 		}
-		for _, s := range rows {
-			out.Items = append(out.Items, secretFindingJSON{
-				ID: s.ID, ScanID: s.ScanID, ArtifactKey: s.ArtifactKey, ArtifactName: s.ArtifactName, Target: s.Target,
-				RuleID: s.RuleID, Category: s.Category, Severity: s.Severity, Title: s.Title,
-				StartLine: int(s.StartLine), EndLine: int(s.EndLine), Suppressed: s.Suppressed,
-			})
-		}
+		out.Items = secretItems(rows)
 	}
 	httpapi.WriteJSON(w, http.StatusOK, out)
+}
+
+// secretItems maps stored secret findings to their JSON form, keeping order.
+// The rows carry no matched text, so none can reach the response.
+func secretItems(rows []store.FindingsSecretsRow) []secretFindingJSON {
+	items := make([]secretFindingJSON, 0, len(rows))
+	for _, s := range rows {
+		items = append(items, secretFindingJSON{
+			ID: s.ID, ScanID: s.ScanID, ArtifactKey: s.ArtifactKey, ArtifactName: s.ArtifactName, Target: s.Target,
+			RuleID: s.RuleID, Category: s.Category, Severity: s.Severity, Title: s.Title,
+			StartLine: int(s.StartLine), EndLine: int(s.EndLine), Suppressed: s.Suppressed,
+		})
+	}
+	return items
+}
+
+// listScanSecrets lists the secrets one scan found, suppressed ones included
+// and flagged, in the order of the service list: severity, then id.
+func (f *Findings) listScanSecrets(w http.ResponseWriter, r *http.Request) {
+	scan, ok := f.loadScan(w, r)
+	if !ok {
+		return
+	}
+	rows, err := f.q.FindingsSecrets(r.Context(), []int64{scan.ID})
+	if err != nil {
+		f.internalError(w, r, "cannot list secrets", err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, struct {
+		Items []secretFindingJSON `json:"items"`
+	}{Items: secretItems(rows)})
 }
 
 type searchItemJSON struct {
