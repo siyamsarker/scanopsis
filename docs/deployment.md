@@ -675,7 +675,7 @@ Scanopsis never turns certificate checks off. Give it your CA instead.
    ```
 
    ```text
-   scanopsis  | {"time":"2026-12-03T09:27:31.543311959Z","level":"INFO","msg":"scanopsis starting","version":"v0.7.0","commit":"9a7e3d0","config":{"listen_addr":":8080","public_url":"https://scanopsis.example.com","seeded_settings":0,"trusted_proxies":1,"custom_ca":true}}
+   scanopsis  | {"time":"2026-12-06T04:09:34.416628179Z","level":"INFO","msg":"scanopsis starting","version":"v0.7.1","commit":"4b63653","config":{"listen_addr":":8080","public_url":"https://scanopsis.example.com","seeded_settings":0,"trusted_proxies":1,"custom_ca":true}}
    ```
 
 The CA applies to GitLab and SonarQube, not to the database (see
@@ -1065,7 +1065,7 @@ are examples.
      -v "$PWD/secrets/database_url:/run/secrets/database_url:ro" \
      -v "$PWD/secrets/secret_key:/run/secrets/secret_key:ro" \
      -v "$PWD/backups:/var/lib/scanopsis/backups" \
-     scanopsis:v0.7.0
+     scanopsis:v0.7.1
    ```
 
    Set `SCANOPSIS_PUBLIC_URL` to your address, as in
@@ -1116,8 +1116,8 @@ mount, the log size, and the restart after a reboot.
    (instead of `make image`, which calls Docker):
 
    ```sh
-   podman build --format docker --build-arg VERSION=v0.7.0 \
-     --build-arg COMMIT="$(git rev-parse --short HEAD)" -t scanopsis:v0.7.0 .
+   podman build --format docker --build-arg VERSION=v0.7.1 \
+     --build-arg COMMIT="$(git rev-parse --short HEAD)" -t scanopsis:v0.7.1 .
    ```
 
    `--format docker` keeps the health check of the image. Without it, Podman
@@ -1182,7 +1182,7 @@ mount, the log size, and the restart after a reboot.
      -v "$PWD/secrets/database_url:/run/secrets/database_url:ro,Z" \
      -v "$PWD/secrets/secret_key:/run/secrets/secret_key:ro,Z" \
      -v "$PWD/backups:/var/lib/scanopsis/backups:Z" \
-     scanopsis:v0.7.0
+     scanopsis:v0.7.1
    ```
 
 5. Wait about a minute (Podman runs the first health check of Scanopsis 30
@@ -1448,9 +1448,9 @@ for the way back. Schema changes run when the new version starts; there is no
 separate migration step. The output below is from an upgrade from 0.4.3 to
 0.5.0 and back; the commits on your build differ. 0.4.0 added no migration,
 0.4.1 added two (00011 and 00012), 0.4.2 two (00013 and 00014), 0.4.3 none,
-0.5.0 three (00015, 00016 and 00017), 0.6.0 none and 0.7.0 none, so an
-upgrade to 0.7.0 ends at schema version 17. Before the upgrade the version is
-17 from 0.6.0 or 0.5.0, 14 from 0.4.3 or 0.4.2, 12 from 0.4.1 and 10 from
+0.5.0 three (00015, 00016 and 00017), 0.6.0 none, 0.7.0 none and 0.7.1 none, so
+an upgrade to 0.7.1 ends at schema version 17. Before the upgrade the version is
+17 from 0.7.0, 0.6.0 or 0.5.0, 14 from 0.4.3 or 0.4.2, 12 from 0.4.1 and 10 from
 0.4.0. Before an upgrade from a version before 0.4.0, also
 [move the database into a folder](versions.md#move-the-database-into-a-folder).
 
@@ -1526,7 +1526,7 @@ that database.
 
 ### Roll back
 
-If the upgrade changed no schema (from 0.6.0 or 0.5.0), only set the old image
+If the upgrade changed no schema (from 0.7.0, 0.6.0 or 0.5.0), only set the old image
 again in `.env` and run `docker compose up -d`. Otherwise go back to your
 backup. Do not start the old image on the migrated database: the old version
 does not know what the new migrations changed.
