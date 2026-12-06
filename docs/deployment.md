@@ -675,7 +675,7 @@ Scanopsis never turns certificate checks off. Give it your CA instead.
    ```
 
    ```text
-   scanopsis  | {"time":"2026-12-06T04:37:39.830196007Z","level":"INFO","msg":"scanopsis starting","version":"v0.7.2","commit":"314d345","config":{"listen_addr":":8080","public_url":"https://scanopsis.example.com","seeded_settings":0,"trusted_proxies":1,"custom_ca":true}}
+   scanopsis  | {"time":"2026-12-06T08:09:39.421750964Z","level":"INFO","msg":"scanopsis starting","version":"v0.7.2","commit":"3ffc352","config":{"listen_addr":":8080","public_url":"https://scanopsis.example.com","seeded_settings":0,"trusted_proxies":1,"custom_ca":true}}
    ```
 
 The CA applies to GitLab and SonarQube, not to the database (see
