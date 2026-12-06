@@ -1,4 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="1.75" stroke-linecap="round" role="img" aria-label="Scanopsis logo">
-  <path d="M6.78 5.89A6.5 6.5 0 1 1 2.6 10.87"/>
-  <path d="M17.22 18.11A6.5 6.5 0 1 1 21.4 13.13"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140" viewBox="0 0 24 24" fill="none" stroke="#5646e6" stroke-width="2" stroke-linecap="round" role="img" aria-label="Scanopsis logo">
+  <style>
+    .m { stroke: #5646e6; }
+    .d { fill: #5646e6; stroke: none; }
+    @media (prefers-color-scheme: dark) { .m { stroke: #9384f8; } .d { fill: #9384f8; } }
+  </style>
+  <path class="m" d="M18.93 8A8 8 0 1 1 12 4"/>
+  <path class="m" d="M8.5 9.5H13.5M8.5 12.5H15.5M8.5 15.5H12"/>
+  <circle class="d" cx="16.2" cy="4.9" r="1.5"/>
 </svg>

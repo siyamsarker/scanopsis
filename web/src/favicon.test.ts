@@ -11,6 +11,9 @@ const hrefOf = (rel: string) =>
     .filter((attrs) => new RegExp(`rel="${rel}"`).test(attrs))
     .map((attrs) => /href="([^"]+)"/.exec(attrs)?.[1]);
 
+const mark = readFileSync(new URL('./components/ApertureMark.tsx', import.meta.url), 'utf8');
+const markPaths = [...mark.matchAll(/<path d="([^"]+)"/g)].map((m) => m[1]);
+
 describe('browser icons', () => {
   it('links the SVG icon, the ICO fallback and the Apple touch icon', () => {
     expect(hrefOf('icon')).toEqual(['/favicon.ico', '/favicon.svg']);
@@ -23,11 +26,40 @@ describe('browser icons', () => {
     }
   });
 
-  it('draws the lens mark of the interface in the SVG icon', () => {
+  it('draws the synopsis lens of the interface in the SVG icon', () => {
     const svg = readFileSync(new URL('../public/favicon.svg', import.meta.url), 'utf8');
-    const mark = readFileSync(new URL('./components/ApertureMark.tsx', import.meta.url), 'utf8');
-    const paths = [...mark.matchAll(/<path d="([^"]+)"/g)].map((m) => m[1]);
-    expect(paths).toHaveLength(2);
-    for (const d of paths) expect(svg).toContain(`d="${d}"`);
+    for (const d of markPaths) expect(svg).toContain(`d="${d}"`);
+    expect(svg).toContain('fill="#5646e6"');
+    expect(svg).toMatch(/<circle[^>]*fill="#38d6ef"/);
+  });
+
+  it('ships 16, 32 and 48 pixel images in the ICO', () => {
+    const ico = readFileSync(new URL('../public/favicon.ico', import.meta.url));
+    expect(ico.readUInt16LE(4)).toBe(3);
+    const widths = [0, 1, 2].map((i) => ico[6 + i * 16]);
+    expect(widths).toEqual([16, 32, 48]);
+  });
+
+  it('ships an opaque 180 pixel Apple touch icon', () => {
+    const png = readFileSync(new URL('../public/apple-touch-icon.png', import.meta.url));
+    expect(png.readUInt32BE(16)).toBe(180);
+    expect(png.readUInt32BE(20)).toBe(180);
+    expect(png[25]).toBe(2);
+  });
+
+  it('draws the same lens in the README logo for both themes', () => {
+    const logo = readFileSync(new URL('../../docs/images/logo.svg', import.meta.url), 'utf8');
+    for (const d of markPaths) expect(logo).toContain(`d="${d}"`);
+    expect(logo).toContain('#5646e6');
+    expect(logo).toContain('prefers-color-scheme: dark');
+    expect(logo).toContain('#9384f8');
+  });
+
+  it('ships a 1280 by 640 social preview under 1 MB', () => {
+    const url = new URL('../../docs/images/social-preview.png', import.meta.url);
+    const png = readFileSync(url);
+    expect(png.readUInt32BE(16)).toBe(1280);
+    expect(png.readUInt32BE(20)).toBe(640);
+    expect(png.length).toBeLessThan(1_048_576);
   });
 });
