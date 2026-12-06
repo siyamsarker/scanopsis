@@ -35,19 +35,22 @@ export function SynopsisLens({
   r,
   strokeWidth = 2,
   className = 'text-brand',
+  paint = 'currentColor',
 }: {
   cx: number;
   cy: number;
   r: number;
   strokeWidth?: number;
   className?: string;
+  /** The ring stroke and dot fill; a gradient reference for large decorative art. */
+  paint?: string;
 }) {
   const rad = (-60 * Math.PI) / 180;
   const f = (n: number) => Number(n.toFixed(2));
   return (
     <g
       fill="none"
-      stroke="currentColor"
+      stroke={paint}
       strokeWidth={strokeWidth}
       strokeLinecap="round"
       className={className}
@@ -57,7 +60,7 @@ export function SynopsisLens({
         cx={f(cx + 1.03 * r * Math.cos(rad))}
         cy={f(cy + 1.03 * r * Math.sin(rad))}
         r={0.75 * strokeWidth}
-        fill="currentColor"
+        fill={paint}
         stroke="none"
       />
     </g>
@@ -270,7 +273,7 @@ const arts: Record<EmptyArt, () => ReactNode> = {
   locked: () => (
     <Frame label="locked">
       <circle cx="80" cy="56" r="40" stroke="currentColor" className={quiet} />
-      <SynopsisLens cx={80} cy={56} r={22} strokeWidth={2.5} className="text-line-strong" />
+      <SynopsisLens cx={80} cy={56} r={24} strokeWidth={2.5} className="text-line-strong" />
       <rect
         x="62"
         y="50"

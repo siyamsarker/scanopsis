@@ -4,7 +4,7 @@
 import { Check } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { Wordmark } from './ApertureMark';
-import { arc } from './illustrations';
+import { SynopsisLens } from './illustrations';
 import { ThemeSwitch } from './ThemeSwitch';
 
 export interface AuthSteps {
@@ -59,12 +59,11 @@ export function StepIndicator({ steps, className = '' }: { steps: AuthSteps; cla
 }
 
 /**
- * The large lens of the sign-in pages: the mark's two arcs drawn in the lens
- * gradient, in focal rings, over a faint pipeline of columns. Decorative.
+ * The large lens of the sign-in pages: the mark's open ring and focus dot drawn in
+ * the lens gradient, in focal rings, over a faint pipeline of columns. Decorative.
  */
 function LensPlate() {
   const id = useId().replace(/:/g, '');
-  const arcs = [arc(121.2, 144, 84, -110, 190), arc(198.8, 144, 84, 70, 370)];
   const columns = [38, 64, 30, 82, 52, 96, 44, 70, 58, 88, 36, 62];
   return (
     <svg
@@ -110,11 +109,14 @@ function LensPlate() {
           />
         ))}
       </g>
-      <g stroke={`url(#${id}-lens)`} strokeWidth="7" strokeLinecap="round">
-        {arcs.map((d) => (
-          <path key={d} d={d} />
-        ))}
-      </g>
+      <SynopsisLens
+        cx={160}
+        cy={144}
+        r={96}
+        strokeWidth={7}
+        paint={`url(#${id}-lens)`}
+        className=""
+      />
     </svg>
   );
 }
