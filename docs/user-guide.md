@@ -578,13 +578,13 @@ tour; the linked guides give the steps.
   decides whether GitLab users nobody added get a Viewer account at the first
   sign-in.
   **Updates** has one switch, **Check for new versions**, and a line under it:
-  "You run 0.7.0. Newest version: 0.7.1. Checked 3 hours ago.", "Could not
+  "You run 0.7.1. Newest version: 0.7.2. Checked 3 hours ago.", "Could not
   check for new versions." or "Turned off." If the server turns the check off
   with `SCANOPSIS_UPDATE_CHECK_ENABLED=false`, the switch is disabled and says
-  so. When a newer version exists, **Show how to upgrade to 0.7.1** opens the
+  so. When a newer version exists, **Show how to upgrade to 0.7.2** opens the
   same steps as the notice below; this is the way on a narrow screen.
 - **Update notice**: when a newer version exists, admins see **Scanopsis
-  0.7.1 is available** above the account menu in the sidebar on wider
+  0.7.2 is available** above the account menu in the sidebar on wider
   screens (an arrow icon with the same name when the sidebar is narrow). Select it to see the version
   you run, a **Read what changes** link and the command that upgrades, with
   **Copy command**, and an **Upgrade guide** link (with a link to the steps

@@ -250,8 +250,9 @@ chmod +x "$bin"/*
 # ------------------------------------------------- the published versions
 
 # A bare repository plays GitHub: release/0.5.0 without the script,
-# release/0.6.0 with this script, and release/0.7.0 and release/0.7.1 with a
-# copy that records how it was started (to see the hand-over).
+# release/0.6.0 with this script, and release/0.7.0, release/0.7.1 and
+# release/0.7.2 with a copy that records how it was started (to see the
+# hand-over).
 remote=$tmp/remote.git
 work=$tmp/work
 "$real_git" init -q "$work"
@@ -289,6 +290,10 @@ work=$tmp/work
   "$real_git" commit -q --allow-empty -m "version 0.7.1"
   "$real_git" tag -a v0.7.1 -m v0.7.1
   "$real_git" branch release/0.7.1
+
+  "$real_git" commit -q --allow-empty -m "version 0.7.2"
+  "$real_git" tag -a v0.7.2 -m v0.7.2
+  "$real_git" branch release/0.7.2
 )
 "$real_git" clone -q --bare "$work" "$remote"
 v050=$("$real_git" -C "$remote" rev-parse 'v0.5.0^{commit}')

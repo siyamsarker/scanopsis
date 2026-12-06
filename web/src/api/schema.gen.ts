@@ -1987,12 +1987,12 @@ export interface components {
             enabled: boolean;
             /**
              * @description The running version without the leading v.
-             * @example 0.7.0
+             * @example 0.7.1
              */
             current: string;
             /**
              * @description The newest release; empty before a check succeeded.
-             * @example 0.7.1
+             * @example 0.7.2
              */
             latest: string;
             /** @description Whether latest is newer than current. Never true for a development build. */
@@ -2006,12 +2006,12 @@ export interface components {
             error: string;
             /**
              * @description The upgrade notes from current to latest; empty unless available.
-             * @example https://github.com/siyamsarker/scanopsis/blob/release/0.7.1/docs/versions.md#from-070
+             * @example https://github.com/siyamsarker/scanopsis/blob/release/0.7.2/docs/versions.md#from-071
              */
             notes_url: string;
             /**
              * @description The command that upgrades to latest; empty unless available.
-             * @example ./scripts/upgrade.sh 0.7.1
+             * @example ./scripts/upgrade.sh 0.7.2
              */
             command: string;
         };

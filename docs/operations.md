@@ -661,7 +661,7 @@ Two commands do what the Backups page does, for scripts and for going back to
 an older version when the web interface is not running.
 
 ```sh
-docker compose exec scanopsis /scanopsis admin backup --note "before the upgrade to 0.7.1"
+docker compose exec scanopsis /scanopsis admin backup --note "before the upgrade to 0.7.2"
 ```
 
 It writes a backup like **Back up now** and prints one line, with the name of
@@ -693,7 +693,7 @@ it before you change `SCANOPSIS_IMAGE` in `.env`; if `.env` already names the
 older image, give the newer one for this command only:
 
 ```sh
-SCANOPSIS_IMAGE=scanopsis:v0.7.1 docker compose run --rm --no-deps scanopsis admin restore --at-backup-schema scanopsis-backup-20261201T045650Z-manual-5nncrf.tar.gz
+SCANOPSIS_IMAGE=scanopsis:v0.7.2 docker compose run --rm --no-deps scanopsis admin restore --at-backup-schema scanopsis-backup-20261201T045650Z-manual-5nncrf.tar.gz
 ```
 
 0.5.0 and older versions do not have this command. Scanopsis must be stopped

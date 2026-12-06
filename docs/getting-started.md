@@ -26,20 +26,20 @@ if you use it, your SonarQube.
 ## Step 1. Build the image
 
 Scanopsis publishes no container image, so you build one from a version
-branch. This guide uses **0.7.1**, the newest version. Always deploy a
+branch. This guide uses **0.7.2**, the newest version. Always deploy a
 version branch, never `main`: `main` is development code.
 
 1. Clone the version branch:
 
    ```sh
-   git clone --branch release/0.7.1 --depth 1 https://github.com/siyamsarker/scanopsis.git
+   git clone --branch release/0.7.2 --depth 1 https://github.com/siyamsarker/scanopsis.git
    cd scanopsis
    ```
 
 2. Build the image with a tag that names the version:
 
    ```sh
-   make image IMAGE=scanopsis:v0.7.1
+   make image IMAGE=scanopsis:v0.7.2
    ```
 
    The first build downloads dependencies and takes a few minutes. It ends
@@ -47,8 +47,8 @@ version branch, never `main`: `main` is development code.
    build):
 
    ```text
-   #22 naming to docker.io/library/scanopsis:v0.7.1 done
-   #22 unpacking to docker.io/library/scanopsis:v0.7.1 0.1s done
+   #22 naming to docker.io/library/scanopsis:v0.7.2 done
+   #22 unpacking to docker.io/library/scanopsis:v0.7.2 0.1s done
    #22 DONE 0.4s
    ```
 
@@ -59,14 +59,14 @@ version branch, never `main`: `main` is development code.
 3. Check that the image exists:
 
    ```sh
-   docker image ls scanopsis:v0.7.1
+   docker image ls scanopsis:v0.7.2
    ```
 
    You see the image, for example:
 
    ```text
    IMAGE              ID             DISK USAGE   CONTENT SIZE   EXTRA
-   scanopsis:v0.7.1   6f7055eeaa79       28.9MB         6.93MB
+   scanopsis:v0.7.2   6f7055eeaa79       28.9MB         6.93MB
    ```
 
    Docker 28 and older print other columns: `REPOSITORY`, `TAG`,
@@ -74,7 +74,7 @@ version branch, never `main`: `main` is development code.
 
 If the build fails with `VERSION and COMMIT may only contain ...`, the version
 string has unusual characters. Pass a plain one, for example
-`make image IMAGE=scanopsis:v0.7.1 VERSION=v0.7.1`. If it fails while
+`make image IMAGE=scanopsis:v0.7.2 VERSION=v0.7.2`. If it fails while
 downloading, check the network access and proxy settings of Docker on the
 host.
 
@@ -177,7 +177,7 @@ host, as the [operations guide](operations.md) describes.
    this host name. Another name makes sign-in fail.
 
 3. Check that `SCANOPSIS_IMAGE` names the image from step 1:
-   `SCANOPSIS_IMAGE=scanopsis:v0.7.1`, which `.env.example` already sets.
+   `SCANOPSIS_IMAGE=scanopsis:v0.7.2`, which `.env.example` already sets.
    Compose runs exactly this image, and an
    [upgrade](versions.md#upgrade-to-the-newest-version) later changes only this
    line.
