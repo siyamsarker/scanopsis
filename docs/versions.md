@@ -520,8 +520,9 @@ network, and the database is still there after `docker compose up -d`.
   anyway; the [upgrade command](#upgrade-with-one-command) does it for you.
   To go back by hand, set the 0.7.0 image again; no restore is needed.
 - Scanopsis has a new logo. It shows in the sidebar and the top bar, in the
-  artwork of the sign-in page and in the browser icons. Browsers keep tab
-  icons for a long time, so yours may show the old icon until its cache
+  artwork of the sign-in page, in the pictures on empty and error pages, in
+  the loading animation and in the browser icons. Browsers keep tab icons
+  for a long time, so yours may show the old icon until its cache
   refreshes.
 
 #### From 0.6.0

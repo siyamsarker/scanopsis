@@ -66,7 +66,7 @@ version branch, never `main`: `main` is development code.
 
    ```text
    IMAGE              ID             DISK USAGE   CONTENT SIZE   EXTRA
-   scanopsis:v0.7.1   f39869f3cb10       28.9MB         6.93MB
+   scanopsis:v0.7.1   6f7055eeaa79       28.9MB         6.93MB
    ```
 
    Docker 28 and older print other columns: `REPOSITORY`, `TAG`,
