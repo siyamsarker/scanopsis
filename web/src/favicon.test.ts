@@ -38,6 +38,10 @@ describe('browser icons', () => {
     expect(ico.readUInt16LE(4)).toBe(3);
     const widths = [0, 1, 2].map((i) => ico[6 + i * 16]);
     expect(widths).toEqual([16, 32, 48]);
+    for (let i = 0; i < 3; i++) {
+      const offset = ico.readUInt32LE(6 + i * 16 + 12);
+      expect([...ico.subarray(offset, offset + 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    }
   });
 
   it('ships an opaque 180 pixel Apple touch icon', () => {
