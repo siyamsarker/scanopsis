@@ -6,5 +6,5 @@
   </style>
   <path class="m" d="M18.93 8A8 8 0 1 1 12 4"/>
   <path class="m" d="M8.5 9.5H13.5M8.5 12.5H15.5M8.5 15.5H12"/>
-  <circle class="d" cx="16.2" cy="4.9" r="1.5"/>
+  <circle class="d" fill="#5646e6" cx="16.2" cy="4.9" r="1.5"/>
 </svg>

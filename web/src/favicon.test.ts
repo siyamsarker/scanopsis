@@ -31,6 +31,25 @@ describe('browser icons', () => {
     for (const d of markPaths) expect(svg).toContain(`d="${d}"`);
     expect(svg).toContain('fill="#5646e6"');
     expect(svg).toMatch(/<circle[^>]*fill="#38d6ef"/);
+    expect(svg).not.toMatch(/Gradient/);
+  });
+
+  it('scales the focus dot together with the mark, as the approved tile does', () => {
+    const svg = readFileSync(new URL('../public/favicon.svg', import.meta.url), 'utf8');
+    const big = svg.slice(svg.indexOf('<g class="big"'), svg.indexOf('<g class="small"'));
+    expect(big).toContain('scale(.82)');
+    const circle = big.indexOf('<circle cx="16.2" cy="4.9"');
+    expect(circle).toBeGreaterThan(0);
+    expect(circle).toBeLessThan(big.lastIndexOf('</g>'));
+  });
+
+  it('swaps in the pixel-snapped drawing at small sizes with an in-file media query', () => {
+    const svg = readFileSync(new URL('../public/favicon.svg', import.meta.url), 'utf8');
+    expect(svg).toMatch(/@media \(max-width: 20px\)/);
+    expect(svg).toContain('<g class="small" display="none"');
+    expect(svg).toContain('d="M12.76 5.25A5.5 5.5 0 1 1 8 2.5"');
+    expect(svg).toContain('d="M5 5.5H9M5 8.5H11M5 11.5H8"');
+    expect(svg).not.toMatch(/ style=/);
   });
 
   it('ships 16, 32 and 48 pixel images in the ICO', () => {
@@ -57,6 +76,8 @@ describe('browser icons', () => {
     expect(logo).toContain('#5646e6');
     expect(logo).toContain('prefers-color-scheme: dark');
     expect(logo).toContain('#9384f8');
+    expect(logo).not.toMatch(/Gradient/);
+    expect(logo).toMatch(/<circle[^>]*fill="#5646e6"/);
   });
 
   it('ships a 1280 by 640 social preview under 1 MB', () => {
