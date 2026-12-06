@@ -13,7 +13,7 @@ import {
 } from './states';
 
 describe('EmptyState', () => {
-  it('shows the aperture motif, a title, a body and an action', () => {
+  it('shows the lens motif, a title, a body and an action', () => {
     const { container } = render(
       <EmptyState
         title="No services yet"

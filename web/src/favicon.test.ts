@@ -23,7 +23,7 @@ describe('browser icons', () => {
     }
   });
 
-  it('draws the aperture mark of the interface in the SVG icon', () => {
+  it('draws the lens mark of the interface in the SVG icon', () => {
     const svg = readFileSync(new URL('../public/favicon.svg', import.meta.url), 'utf8');
     const mark = readFileSync(new URL('./components/ApertureMark.tsx', import.meta.url), 'utf8');
     const paths = [...mark.matchAll(/<path d="([^"]+)"/g)].map((m) => m[1]);

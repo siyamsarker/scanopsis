@@ -8,8 +8,10 @@ interface ApertureMarkProps {
 }
 
 /**
- * The Scanopsis mark: two overlapping arcs that form a lens. Single weight, no
- * fill, drawn in currentColor so it follows the surrounding text or brand colour.
+ * The Scanopsis mark, the synopsis lens: an open ring with three summary lines
+ * inside and a focus dot in its opening, many findings reduced to one clear
+ * report. Single weight, drawn in currentColor so it follows the surrounding
+ * text or brand colour.
  * It is decorative; the wordmark or heading beside it carries the name.
  */
 export function ApertureMark({ size = 24, className }: ApertureMarkProps) {
@@ -20,14 +22,15 @@ export function ApertureMark({ size = 24, className }: ApertureMarkProps) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.75}
+      strokeWidth={2}
       strokeLinecap="round"
       aria-hidden="true"
       focusable="false"
       className={className}
     >
-      <path d="M6.78 5.89A6.5 6.5 0 1 1 2.6 10.87" />
-      <path d="M17.22 18.11A6.5 6.5 0 1 1 21.4 13.13" />
+      <path d="M18.93 8A8 8 0 1 1 12 4" />
+      <path d="M8.5 9.5H13.5M8.5 12.5H15.5M8.5 15.5H12" />
+      <circle cx="16.2" cy="4.9" r="1.5" fill="currentColor" stroke="none" />
     </svg>
   );
 }

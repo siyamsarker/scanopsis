@@ -5,7 +5,7 @@ import { RotateCw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { buttonClass } from '../ui';
-import { LensArcs, StateArt, type EmptyArt } from './illustrations';
+import { SynopsisLens, StateArt, type EmptyArt } from './illustrations';
 
 export type { EmptyArt } from './illustrations';
 
@@ -254,7 +254,7 @@ const barHeights: Record<number, string> = {
 
 /**
  * The lens mark turning: a loading indicator for a whole page or a large
- * region. Its two arcs rotate in opposite directions; with reduced motion it
+ * region. Its open ring turns with the focus dot; with reduced motion it
  * stands still and the text says what is happening.
  */
 export function LensSpinner({ size = 48 }: { size?: number }) {
@@ -262,7 +262,7 @@ export function LensSpinner({ size = 48 }: { size?: number }) {
     <svg viewBox="0 0 48 48" width={size} height={size} fill="none" aria-hidden="true">
       <circle cx="24" cy="24" r="21" stroke="var(--line)" strokeWidth="1.5" />
       <g className="lens-spin-a">
-        <LensArcs cx={24} cy={24} r={11} strokeWidth={2.5} className="text-lens-a" />
+        <SynopsisLens cx={24} cy={24} r={11} strokeWidth={2.5} className="text-lens-a" />
       </g>
     </svg>
   );

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 
 /*
  * Small purpose-made illustrations for empty, error and access states, each
- * built from the lens mark: two open arcs whose overlap forms a lens. They are
+ * built from the lens mark: an open ring with a focus dot in its opening. They are
  * decorative (aria-hidden) and drawn with theme tokens, so both themes work.
  */
 
@@ -25,26 +25,25 @@ export function arc(cx: number, cy: number, r: number, from: number, to: number)
 }
 
 /**
- * The lens mark at any size: two circles of radius r, 0.46 r apart, each open
- * by 60 degrees on opposite sides, as in ApertureMark.
+ * The lens mark at any size, without its summary lines: a ring of radius r open
+ * at the top right (from -90 to -30 degrees), with the focus dot in the opening,
+ * as in ApertureMark.
  */
-export function LensArcs({
+export function SynopsisLens({
   cx,
   cy,
   r,
-  spread = 0.4615,
   strokeWidth = 2,
   className = 'text-brand',
 }: {
   cx: number;
   cy: number;
   r: number;
-  /** Distance of each centre from the middle, as a share of r. */
-  spread?: number;
   strokeWidth?: number;
   className?: string;
 }) {
-  const d = r * spread;
+  const rad = (-60 * Math.PI) / 180;
+  const f = (n: number) => Number(n.toFixed(2));
   return (
     <g
       fill="none"
@@ -53,8 +52,14 @@ export function LensArcs({
       strokeLinecap="round"
       className={className}
     >
-      <path d={arc(cx - d, cy, r, -110, 190)} />
-      <path d={arc(cx + d, cy, r, 70, 370)} />
+      <path d={arc(cx, cy, r, -30, 270)} />
+      <circle
+        cx={f(cx + 1.03 * r * Math.cos(rad))}
+        cy={f(cy + 1.03 * r * Math.sin(rad))}
+        r={0.75 * strokeWidth}
+        fill="currentColor"
+        stroke="none"
+      />
     </g>
   );
 }
@@ -80,7 +85,7 @@ const faint = 'text-line-strong';
 const quiet = 'text-line';
 
 const arts: Record<EmptyArt, () => ReactNode> = {
-  // The mark in its rings: nothing here yet.
+  // The lens in its rings: nothing here yet.
   lens: () => (
     <Frame label="lens">
       <circle
@@ -93,7 +98,7 @@ const arts: Record<EmptyArt, () => ReactNode> = {
         className={faint}
       />
       <circle cx="80" cy="56" r="34" stroke="currentColor" className={quiet} />
-      <LensArcs cx={80} cy={56} r={18} strokeWidth={2.5} />
+      <SynopsisLens cx={80} cy={56} r={18} strokeWidth={2.5} />
     </Frame>
   ),
   // Three service cards, the lens looking at the empty front one.
@@ -129,7 +134,7 @@ const arts: Record<EmptyArt, () => ReactNode> = {
         className={quiet}
       />
       <circle cx="116" cy="78" r="17" fill="var(--surface)" />
-      <LensArcs cx={116} cy={78} r={12} strokeWidth={2.25} />
+      <SynopsisLens cx={116} cy={78} r={12} strokeWidth={2.25} />
     </Frame>
   ),
   // Rows passing under the lens; inside the lens there is no match.
@@ -153,7 +158,7 @@ const arts: Record<EmptyArt, () => ReactNode> = {
         stroke="currentColor"
         className={faint}
       />
-      <LensArcs cx={104} cy={54} r={17} strokeWidth={2.5} />
+      <SynopsisLens cx={104} cy={54} r={17} strokeWidth={2.5} />
       <path
         d="m98 48 12 12m0-12-12 12"
         stroke="currentColor"
@@ -175,7 +180,7 @@ const arts: Record<EmptyArt, () => ReactNode> = {
         className="text-[color-mix(in_srgb,var(--ok)_22%,transparent)]"
       />
       <circle cx="80" cy="56" r="40" stroke="currentColor" strokeWidth="1.5" className="text-ok" />
-      <LensArcs cx={80} cy={56} r={18} strokeWidth={2.5} className="text-ok" />
+      <SynopsisLens cx={80} cy={56} r={18} strokeWidth={2.5} className="text-ok" />
       <path
         d="m73 57 5 5 10-11"
         stroke="currentColor"
@@ -219,7 +224,7 @@ const arts: Record<EmptyArt, () => ReactNode> = {
         stroke="currentColor"
         className={quiet}
       />
-      <LensArcs cx={122} cy={56} r={15} strokeWidth={2.5} />
+      <SynopsisLens cx={122} cy={56} r={15} strokeWidth={2.5} />
     </Frame>
   ),
   // An empty time axis with placeholder columns: no scans over time yet.
@@ -251,7 +256,7 @@ const arts: Record<EmptyArt, () => ReactNode> = {
         stroke="currentColor"
         className={faint}
       />
-      <LensArcs cx={132} cy={40} r={12} strokeWidth={2.5} />
+      <SynopsisLens cx={132} cy={40} r={12} strokeWidth={2.5} />
       <path
         d="M132 59v25"
         stroke="currentColor"
@@ -265,7 +270,7 @@ const arts: Record<EmptyArt, () => ReactNode> = {
   locked: () => (
     <Frame label="locked">
       <circle cx="80" cy="56" r="40" stroke="currentColor" className={quiet} />
-      <LensArcs cx={80} cy={56} r={22} strokeWidth={2.5} className="text-line-strong" />
+      <SynopsisLens cx={80} cy={56} r={22} strokeWidth={2.5} className="text-line-strong" />
       <rect
         x="62"
         y="50"
@@ -287,7 +292,7 @@ const arts: Record<EmptyArt, () => ReactNode> = {
       <circle cx="80" cy="64" r="3" fill="currentColor" className="text-brand" />
     </Frame>
   ),
-  // The two arcs drifted apart: the lens has nothing to focus on.
+  // The focus dot drifted away from the ring: the lens has nothing to focus on.
   lost: () => (
     <Frame label="lost">
       <path
@@ -297,20 +302,17 @@ const arts: Record<EmptyArt, () => ReactNode> = {
         strokeLinecap="round"
         className={faint}
       />
-      <g
-        fill="none"
+      <path
+        d={arc(62, 52, 22, -30, 270)}
         stroke="currentColor"
         strokeWidth="2.5"
         strokeLinecap="round"
         className="text-brand"
-      >
-        <path d={arc(52, 50, 20, -110, 190)} />
-        <path d={arc(108, 58, 20, 70, 370)} />
-      </g>
-      <circle cx="80" cy="54" r="2.5" fill="currentColor" className="text-text-faint" />
+      />
+      <circle cx="118" cy="38" r="3" fill="currentColor" className="text-text-faint" />
     </Frame>
   ),
-  // A lens with a broken arc and a warning dot: something failed.
+  // A lens with a broken ring and a warning dot: something failed.
   error: () => (
     <Frame label="error">
       <circle
@@ -323,9 +325,16 @@ const arts: Record<EmptyArt, () => ReactNode> = {
         className={faint}
       />
       <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-        <path d={arc(72, 56, 20, -110, 60)} className="text-line-strong" />
-        <path d={arc(72, 56, 20, 100, 190)} className="text-line-strong" />
-        <path d={arc(88, 56, 20, 70, 370)} className="text-line-strong" />
+        <path d={arc(80, 56, 22, -30, 100)} className="text-line-strong" />
+        <path d={arc(80, 56, 22, 150, 270)} className="text-line-strong" />
+        <circle
+          cx="91.33"
+          cy="37.04"
+          r="1.88"
+          fill="currentColor"
+          stroke="none"
+          className="text-line-strong"
+        />
       </g>
       <circle cx="80" cy="56" r="11" fill="currentColor" className="text-fail" />
       <path d="M80 50v6m0 5v.1" stroke="var(--surface)" strokeWidth="2.5" strokeLinecap="round" />
